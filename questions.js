@@ -1,9 +1,9 @@
 // Edit this file to customize the quiz title, description, and questions.
 window.QUIZ_DATA = {
-  badge: "Winter Quiz",
+  badge: "❄️ Winter Quiz",
   title: "Winter Quiz",
   description:
-    "Test your winter knowledge with these 5 cozy questions!",
+    "Test your winter knowledge with these 5 cozy questions! ⛄",
   questions: [
     {
       question: "Where does Santa Claus live?",

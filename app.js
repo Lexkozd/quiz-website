@@ -32,6 +32,10 @@
   const resultFractionEl = document.getElementById("result-fraction");
   const resultMessageEl = document.getElementById("result-message");
   const reviewListEl = document.getElementById("review-list");
+  const themeButtons = document.querySelectorAll(".theme-btn");
+
+  const THEME_STORAGE_KEY = "winter-quiz-theme";
+  const VALID_THEMES = new Set(["snow", "forest", "fireplace", "aurora"]);
 
   // Quiz state
   let currentIndex = 0;
@@ -39,10 +43,44 @@
   let answered = false;
   let userAnswers = [];
 
+  function applyTheme(themeName) {
+    const safeTheme = VALID_THEMES.has(themeName) ? themeName : "snow";
+    document.body.dataset.theme = safeTheme;
+
+    themeButtons.forEach((btn) => {
+      const isActive = btn.dataset.themeChoice === safeTheme;
+      btn.classList.toggle("active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
+    });
+
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, safeTheme);
+    } catch {
+      // Ignore storage errors in restricted environments.
+    }
+  }
+
+  function initTheme() {
+    let saved = "snow";
+    try {
+      saved = localStorage.getItem(THEME_STORAGE_KEY) || "snow";
+    } catch {
+      saved = "snow";
+    }
+    applyTheme(saved);
+
+    themeButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyTheme(btn.dataset.themeChoice);
+      });
+    });
+  }
+
   function init() {
-    document.title = data.title || "Simple Quiz";
-    quizBadgeEl.textContent = data.badge || "Quiz";
-    quizTitleEl.textContent = data.title || "Simple Quiz";
+    initTheme();
+    document.title = data.title || "Winter Quiz";
+    quizBadgeEl.textContent = data.badge || "❄️ Winter Quiz";
+    quizTitleEl.textContent = data.title || "Winter Quiz";
     quizDescriptionEl.textContent = data.description || "";
     metaQuestionCountEl.textContent = String(questions.length);
 
@@ -76,13 +114,13 @@
     answered = false;
 
     questionCounterEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
-    scoreCounterEl.textContent = `Score: ${score}`;
+    scoreCounterEl.textContent = `⭐ Score: ${score}`;
     progressFillEl.style.width = `${(currentIndex / questions.length) * 100}%`;
     questionTextEl.textContent = current.question;
 
     feedbackBoxEl.className = "feedback-box hidden";
     nextBtn.classList.add("hidden");
-    keyboardHintEl.textContent = `Tip: Press 1–${current.options.length} to answer`;
+    keyboardHintEl.textContent = `💡 Tip: Press 1–${current.options.length} to answer`;
 
     optionsListEl.innerHTML = "";
     current.options.forEach((optionText, index) => {
@@ -140,7 +178,7 @@
       isCorrect
     });
 
-    scoreCounterEl.textContent = `Score: ${score}`;
+    scoreCounterEl.textContent = `⭐ Score: ${score}`;
     progressFillEl.style.width = `${((currentIndex + 1) / questions.length) * 100}%`;
 
     const buttons = optionsListEl.querySelectorAll(".option-btn");
@@ -156,14 +194,14 @@
     });
 
     feedbackBoxEl.className = `feedback-box ${isCorrect ? "correct" : "wrong"}`;
-    feedbackTitleEl.textContent = isCorrect ? "Correct!" : "Not quite.";
+    feedbackTitleEl.textContent = isCorrect ? "🎉 Correct!" : "❄️ Not quite!";
     feedbackExplanationEl.textContent =
       current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
 
     nextBtn.textContent =
-      currentIndex === questions.length - 1 ? "See Results" : "Next Question";
+      currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
     nextBtn.classList.remove("hidden");
-    keyboardHintEl.textContent = "Tip: Press Enter for next";
+    keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
   }
 
   function nextQuestion() {
@@ -177,10 +215,10 @@
   }
 
   function getResultMessage(percent) {
-    if (percent === 100) return "Perfect score! You nailed every single question.";
-    if (percent >= 80) return "Great job! You know your stuff.";
-    if (percent >= 60) return "Nice effort! A solid result.";
-    return "Good try! Play again to boost your score.";
+    if (percent === 100) return "🌟 Perfect score! You nailed every single winter question!";
+    if (percent >= 80) return "🎉 Great job! You really know your winter trivia!";
+    if (percent >= 60) return "⛄ Nice effort! A solid cozy result.";
+    return "❄️ Good try! Warm up and play again to boost your score!";
   }
 
   function showResults() {
@@ -203,8 +241,8 @@
       const metaEl = document.createElement("p");
       metaEl.className = "review-meta";
       metaEl.textContent = entry.isCorrect
-        ? `Your answer: ${entry.selectedText} (Correct)`
-        : `Your answer: ${entry.selectedText} • Correct answer: ${entry.correctText}`;
+        ? `✅ Your answer: ${entry.selectedText}`
+        : `❌ Your answer: ${entry.selectedText} • ✅ Correct: ${entry.correctText}`;
 
       item.appendChild(qEl);
       item.appendChild(metaEl);

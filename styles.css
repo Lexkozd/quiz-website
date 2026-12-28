@@ -20,7 +20,6 @@ body[data-theme="snow"] {
   --wrong-bg: rgba(254, 242, 242, 0.94);
   --wrong-border: #eb8a8a;
   --banner-shadow: rgba(45, 34, 25, 0.22);
-  --bg-image: url("Assets/background.jpeg");
   --bg-blur: 0px;
   --radius: 18px;
   --radius-sm: 12px;
@@ -43,7 +42,6 @@ body[data-theme="forest"] {
   --primary-text: #ffffff;
   --score-text: #1f5334;
   --banner-shadow: rgba(15, 38, 24, 0.35);
-  --bg-image: url("Assets/background.jpeg");
   --shadow: 0 14px 36px rgba(14, 34, 21, 0.28);
 }
 
@@ -63,7 +61,6 @@ body[data-theme="fireplace"] {
   --primary-text: #ffffff;
   --score-text: #9d3c1c;
   --banner-shadow: rgba(74, 28, 12, 0.34);
-  --bg-image: url("Assets/background.jpeg");
   --shadow: 0 14px 36px rgba(64, 24, 10, 0.32);
 }
 
@@ -89,7 +86,6 @@ body[data-theme="aurora"] {
   --wrong-bg: rgba(65, 22, 34, 0.92);
   --wrong-border: #fb7185;
   --banner-shadow: rgba(45, 212, 191, 0.32);
-  --bg-image: url("Assets/background.jpeg");
   --shadow: 0 16px 40px rgba(4, 10, 28, 0.55);
 }
 
@@ -126,13 +122,42 @@ body.bg-blurred {
   z-index: 0;
   pointer-events: none;
   background-color: var(--bg);
-  background-image: var(--bg-image);
+  filter: blur(var(--bg-blur));
+  transform: scale(1);
+  transition: filter 0.45s ease, transform 0.45s ease;
+}
+
+.bg-slide {
+  position: absolute;
+  inset: 0;
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  filter: blur(var(--bg-blur));
-  transform: scale(1);
-  transition: filter 0.45s ease, transform 0.45s ease, background-image 0.35s ease;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.bg-snow {
+  background-image: url("Assets/snow_background_simple.jpeg");
+}
+
+.bg-forest {
+  background-image: url("Assets/background_pine.jpeg");
+}
+
+.bg-fireplace {
+  background-image: url("Assets/background_cabin.jpeg");
+}
+
+.bg-aurora {
+  background-image: url("Assets/background_aurora.jpeg");
+}
+
+body[data-theme="snow"] .bg-snow,
+body[data-theme="forest"] .bg-forest,
+body[data-theme="fireplace"] .bg-fireplace,
+body[data-theme="aurora"] .bg-aurora {
+  opacity: 1;
 }
 
 body.bg-blurred .bg-layer {

@@ -526,7 +526,7 @@
       lobbyStatusEl,
       isHost
         ? "🟢 Room is live! Share the code so others can join."
-        : `🟢 Joined room ${roomCode} via WebRTC!`,
+        : `🟢 Joined room ${roomCode}!`,
       "ok"
     );
     renderPlayers(players);

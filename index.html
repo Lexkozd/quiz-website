@@ -7,10 +7,15 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
 </head>
 <body data-theme="snow">
-  <div class="bg-layer" aria-hidden="true"></div>
+  <div class="bg-layer" aria-hidden="true">
+    <div class="bg-slide bg-snow"></div>
+    <div class="bg-slide bg-forest"></div>
+    <div class="bg-slide bg-fireplace"></div>
+    <div class="bg-slide bg-aurora"></div>
+  </div>
 
   <!-- Theme Switcher -->
   <nav class="theme-switcher" aria-label="Theme switcher">
@@ -76,7 +81,7 @@
         <!-- Simple WebRTC Join / Create Panel -->
         <div id="mp-panel" class="mp-panel hidden">
           <div class="mp-divider">
-            <span>🌐 Play Together (WebRTC)</span>
+            <span>Play Together</span>
           </div>
 
           <div class="field-group">
@@ -254,6 +259,6 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
   <script src="multiplayer.js?v=2"></script>
-  <script src="app.js?v=6"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 // Simple WebRTC multiplayer powered by PeerJS (star topology: Host <-> Players).
-// Designed to be easy to expand with timers, chat, custom questions, etc.
+// Player records are keyed by name and kept on the host until the lobby closes,
+// so disconnected players can rejoin from any device using the same name.
 (() => {
   const ROOM_PREFIX = "winterquiz-v1-";
   const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -15,14 +16,15 @@
 
   let peer = null;
   let hostConn = null; // Used by joining players
-  let clientConns = new Map(); // peerId -> DataConnection (used by host)
-  let playersMap = new Map(); // playerId -> { id, name, isHost, score, answered, lastAnsweredIndex }
+  let clientConns = new Map(); // nameKey -> DataConnection (used by host)
+  let playersMap = new Map(); // nameKey -> { key, id, name, isHost, score, answered, lastAnsweredIndex, lastSelectedIndex, answers, connected }
   let callbacks = {};
   let state = {
     active: false,
     isHost: false,
     roomCode: "",
     playerId: "",
+    playerKey: "",
     playerName: "",
     phase: "idle", // idle | lobby | playing | results
     currentQuestionIndex: 0,
@@ -45,13 +47,19 @@
       .replace(/[^A-Z0-9]/g, "");
   }
 
+  function normalizeNameKey(raw) {
+    return String(raw || "").trim().toLowerCase();
+  }
+
   function getPlayersArray() {
     return Array.from(playersMap.values()).map((p) => ({
+      key: p.key,
       id: p.id,
       name: p.name,
       isHost: p.isHost,
       score: p.score,
-      answered: p.answered
+      answered: p.answered,
+      connected: p.connected
     }));
   }
 
@@ -97,6 +105,7 @@
       isHost: false,
       roomCode: "",
       playerId: "",
+      playerKey: "",
       playerName: "",
       phase: "idle",
       currentQuestionIndex: 0,
@@ -110,7 +119,7 @@
         try {
           conn.send(payload);
         } catch {
-          // Ignore broken pipe; close event handles cleanup.
+          // Ignore broken pipe; close event handles state update.
         }
       }
     });
@@ -126,7 +135,7 @@
 
   function createRoom(hostName, cbs = {}, initialTotalQuestions = 0, attempt = 0) {
     if (typeof window.Peer !== "function") {
-      cbs.onError?.("WebRTC library failed to load. Please refresh and try again.");
+      cbs.onError?.("Multiplayer library failed to load. Please refresh and try again.");
       return;
     }
 
@@ -134,6 +143,7 @@
     callbacks = cbs;
 
     const cleanName = String(hostName || "").trim().slice(0, 20) || "Host";
+    const hostKey = normalizeNameKey(cleanName);
     const roomCode = generateRoomCode(5);
     const peerId = ROOM_PREFIX + roomCode;
 
@@ -141,6 +151,7 @@
     state.isHost = true;
     state.roomCode = roomCode;
     state.playerId = peerId;
+    state.playerKey = hostKey;
     state.playerName = cleanName;
     state.phase = "lobby";
     state.totalQuestions = Number(initialTotalQuestions) || 0;
@@ -151,62 +162,127 @@
 
     peer.on("open", (id) => {
       state.playerId = id;
-      playersMap.set(id, {
+      playersMap.set(hostKey, {
+        key: hostKey,
         id,
         name: cleanName,
         isHost: true,
         score: 0,
         answered: false,
-        lastAnsweredIndex: -1
+        lastAnsweredIndex: -1,
+        lastSelectedIndex: -1,
+        answers: [],
+        connected: true
       });
-      callbacks.onStatus?.("Room open! Share the code so friends can join.", "ok");
       callbacks.onRoomCreated?.(roomCode, getPlayersArray());
     });
 
     peer.on("connection", (conn) => {
+      let boundNameKey = null;
+
       conn.on("data", (msg) => {
         if (!msg || typeof msg !== "object") return;
 
         if (msg.type === "join") {
           const joinedName = String(msg.name || "").trim().slice(0, 20) || "Player";
-          clientConns.set(conn.peer, conn);
-          playersMap.set(conn.peer, {
-            id: conn.peer,
-            name: joinedName,
-            isHost: false,
-            score: 0,
-            answered: false,
-            lastAnsweredIndex: -1
-          });
+          const nameKey = normalizeNameKey(joinedName);
+
+          // Do not allow a guest to overwrite the host's slot
+          if (nameKey === state.playerKey) {
+            conn.send({
+              type: "join-error",
+              message: "That name is already used by the host. Please choose another name."
+            });
+            setTimeout(() => {
+              try {
+                conn.close();
+              } catch {
+                // Ignore close errors.
+              }
+            }, 150);
+            return;
+          }
+
+          boundNameKey = nameKey;
+          const existing = playersMap.get(nameKey);
+
+          // If this player was previously connected on another device/tab, replace their old connection
+          const prevConn = clientConns.get(nameKey);
+          if (prevConn && prevConn !== conn) {
+            try {
+              prevConn.close();
+            } catch {
+              // Ignore close errors.
+            }
+          }
+          clientConns.set(nameKey, conn);
+
+          let restoredPlayer = null;
+          if (existing) {
+            existing.id = conn.peer;
+            existing.connected = true;
+            restoredPlayer = {
+              score: existing.score,
+              answered: existing.answered,
+              lastAnsweredIndex: existing.lastAnsweredIndex,
+              lastSelectedIndex: existing.lastSelectedIndex,
+              answers: existing.answers || []
+            };
+          } else {
+            playersMap.set(nameKey, {
+              key: nameKey,
+              id: conn.peer,
+              name: joinedName,
+              isHost: false,
+              score: 0,
+              answered: false,
+              lastAnsweredIndex: -1,
+              lastSelectedIndex: -1,
+              answers: [],
+              connected: true
+            });
+          }
 
           const list = getPlayersArray();
           conn.send({
             type: "welcome",
             roomCode: state.roomCode,
+            playerKey: nameKey,
             players: list,
             phase: state.phase,
             questionIndex: state.currentQuestionIndex,
-            totalQuestions: state.totalQuestions
+            totalQuestions: state.totalQuestions,
+            restoredPlayer
           });
           notifyPlayersUpdated();
         } else if (msg.type === "answer") {
-          const player = playersMap.get(conn.peer);
+          if (!boundNameKey) return;
+          const player = playersMap.get(boundNameKey);
           if (!player) return;
           const qIndex = Number(msg.questionIndex);
           if (player.lastAnsweredIndex === qIndex) return;
+
           player.lastAnsweredIndex = qIndex;
+          player.lastSelectedIndex = Number(msg.selectedIndex);
           player.answered = true;
           if (msg.isCorrect) {
             player.score += 1;
+          }
+          if (msg.answerRecord && typeof msg.answerRecord === "object") {
+            player.answers.push(msg.answerRecord);
           }
           notifyPlayersUpdated();
         }
       });
 
+      // Keep the player's data until the lobby closes; just mark them offline if this is still their active socket
       const handleDrop = () => {
-        if (clientConns.has(conn.peer) || playersMap.has(conn.peer)) {
-          clientConns.delete(conn.peer);
-          playersMap.delete(conn.peer);
+        if (!boundNameKey) return;
+        if (clientConns.get(boundNameKey) !== conn) return;
+        clientConns.delete(boundNameKey);
+        const player = playersMap.get(boundNameKey);
+        if (player) {
+          player.connected = false;
           notifyPlayersUpdated();
         }
       };
@@ -226,7 +302,7 @@
 
   function joinRoom(playerName, rawRoomCode, cbs = {}) {
     if (typeof window.Peer !== "function") {
-      cbs.onError?.("WebRTC library failed to load. Please refresh and try again.");
+      cbs.onError?.("Multiplayer library failed to load. Please refresh and try again.");
       return;
     }
 
@@ -248,6 +324,7 @@
     state.active = true;
     state.isHost = false;
     state.roomCode = roomCode;
+    state.playerKey = normalizeNameKey(cleanName);
     state.playerName = cleanName;
     state.phase = "lobby";
 
@@ -275,17 +352,26 @@
       hostConn.on("data", (msg) => {
         if (!msg || typeof msg !== "object") return;
 
+        if (msg.type === "join-error") {
+          clearConnectTimer();
+          const errMsg = msg.message || "Unable to join this room.";
+          cleanup();
+          callbacks.onError?.(errMsg);
+          return;
+        }
+
         if (msg.type === "welcome") {
           state.phase = msg.phase || "lobby";
+          state.playerKey = msg.playerKey || state.playerKey;
           state.currentQuestionIndex = Number(msg.questionIndex) || 0;
           state.totalQuestions = Number(msg.totalQuestions) || 0;
-          callbacks.onStatus?.(`Connected to room ${roomCode}!`, "ok");
           callbacks.onJoined?.(
             roomCode,
             msg.players || [],
             state.phase,
             state.currentQuestionIndex,
-            state.totalQuestions
+            state.totalQuestions,
+            msg.restoredPlayer || null
           );
         } else if (msg.type === "players") {
           callbacks.onPlayersUpdated?.(msg.players || []);
@@ -349,6 +435,8 @@
       p.score = 0;
       p.answered = false;
       p.lastAnsweredIndex = -1;
+      p.lastSelectedIndex = -1;
+      p.answers = [];
     });
     const list = getPlayersArray();
     broadcast({
@@ -396,26 +484,31 @@
     callbacks.onPlayersUpdated?.(list);
   }
 
-  function hostRecordLocalAnswer(questionIndex, isCorrect) {
+  function hostRecordLocalAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {
     if (!state.isHost) return;
-    const hostPlayer = playersMap.get(state.playerId);
+    const hostPlayer = playersMap.get(state.playerKey);
     if (!hostPlayer || hostPlayer.lastAnsweredIndex === questionIndex) return;
     hostPlayer.lastAnsweredIndex = questionIndex;
+    hostPlayer.lastSelectedIndex = selectedIndex;
     hostPlayer.answered = true;
     if (isCorrect) {
       hostPlayer.score += 1;
     }
+    if (answerRecord) {
+      hostPlayer.answers.push(answerRecord);
+    }
     notifyPlayersUpdated();
   }
 
-  function sendAnswer(questionIndex, selectedIndex, isCorrect) {
+  function sendAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {
     if (!state.active || state.isHost) return;
     if (hostConn && hostConn.open) {
       hostConn.send({
         type: "answer",
         questionIndex,
         selectedIndex,
-        isCorrect
+        isCorrect,
+        answerRecord
       });
     }
   }

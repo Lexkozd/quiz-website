@@ -118,7 +118,7 @@ body.bg-blurred {
 
 .bg-layer {
   position: fixed;
-  inset: -24px;
+  inset: 0;
   z-index: 0;
   pointer-events: none;
   background-color: var(--bg);
@@ -135,6 +135,12 @@ body.bg-blurred {
   background-repeat: no-repeat;
   opacity: 0;
   transition: opacity 0.6s ease;
+}
+
+@media (min-aspect-ratio: 4/3) {
+  .bg-slide {
+    background-size: 100% 100%;
+  }
 }
 
 .bg-snow {
@@ -161,7 +167,7 @@ body[data-theme="aurora"] .bg-aurora {
 }
 
 body.bg-blurred .bg-layer {
-  transform: scale(1.035);
+  transform: scale(1.05);
 }
 
 /* Keyframe Animations */
@@ -240,6 +246,115 @@ body.bg-blurred .bg-layer {
   100% {
     transform: scale(1) rotate(0deg);
   }
+}
+
+/* Floating Exit Button */
+.exit-floating-btn {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 16px;
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 2px solid var(--card-border);
+  border-radius: 999px;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1.15rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+  animation: fadeSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.14s ease;
+}
+
+.exit-floating-btn:hover {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.exit-floating-btn:active {
+  transform: scale(0.96);
+}
+
+.exit-floating-btn:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Exit Confirmation Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(10, 15, 28, 0.55);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: modalFadeIn 0.2s ease both;
+}
+
+@keyframes modalFadeIn {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+.modal-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface);
+  border: 2px solid var(--card-border);
+  border-radius: var(--radius);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.35);
+  padding: 28px 24px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  animation: fadeSlideUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-title {
+  margin: 0;
+  font-size: 1.95rem;
+  font-weight: 400;
+  line-height: 1.1;
+}
+
+.modal-desc {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--text-muted);
+}
+
+.modal-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.btn-danger {
+  background: var(--wrong);
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(0.92);
 }
 
 /* Theme Icon Switcher */
@@ -694,6 +809,14 @@ h1 {
   padding: 10px 14px;
   font-size: 1.2rem;
   animation: fadeSlideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.player-row.offline {
+  opacity: 0.7;
+}
+
+.mp-player-chip.offline {
+  opacity: 0.65;
 }
 
 .player-tag {
@@ -1244,10 +1367,18 @@ h1 {
 }
 
 @media (max-width: 720px) {
+  .exit-floating-btn {
+    top: 12px;
+    left: 12px;
+    padding: 7px 12px;
+    font-size: 1.05rem;
+  }
+
   .theme-switcher {
-    left: 50%;
-    right: auto;
-    transform: translateX(-50%);
+    top: 12px;
+    right: 12px;
+    left: auto;
+    transform: none;
   }
 
   .theme-name {
@@ -1255,11 +1386,11 @@ h1 {
   }
 
   .theme-btn {
-    padding: 7px 12px;
+    padding: 7px 10px;
   }
 
   .theme-emoji {
-    font-size: 1.3rem;
+    font-size: 1.25rem;
   }
 }
 

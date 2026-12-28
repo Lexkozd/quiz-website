@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=11" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -16,6 +16,11 @@
     <div class="bg-slide bg-fireplace"></div>
     <div class="bg-slide bg-aurora"></div>
   </div>
+
+  <!-- Exit Button (shown outside main menu) -->
+  <button id="exit-btn" class="exit-floating-btn hidden" type="button" aria-label="Exit to main menu">
+    🚪 Exit
+  </button>
 
   <!-- Theme Switcher -->
   <nav class="theme-switcher" aria-label="Theme switcher">
@@ -184,8 +189,6 @@
         <strong id="lobby-question-display" class="question-count-badge hidden">5</strong>
       </div>
 
-      <p id="lobby-status" class="mp-status info">Waiting for players to join...</p>
-
       <div class="players-section">
         <h3 class="players-heading">
           👥 Players in Room (<span id="lobby-player-count">0</span>)
@@ -283,9 +286,27 @@
     </section>
   </main>
 
+  <!-- Exit Confirmation Modal -->
+  <div id="exit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="exit-modal-title">
+    <div class="modal-card">
+      <h2 id="exit-modal-title" class="modal-title">🚪 Exit to Main Menu?</h2>
+      <p id="exit-modal-desc" class="modal-desc">
+        Are you sure you want to leave?
+      </p>
+      <div class="modal-actions">
+        <button id="stay-btn" class="btn btn-primary" type="button">
+          Stay
+        </button>
+        <button id="confirm-leave-btn" class="btn btn-danger" type="button">
+          Leave
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
-  <script src="multiplayer.js?v=3"></script>
-  <script src="app.js?v=8"></script>
+  <script src="multiplayer.js?v=4"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

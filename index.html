@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7" />
+  <link rel="stylesheet" href="styles.css?v=8" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true"></div>
@@ -60,76 +60,79 @@
 
   <main class="app">
     <!-- Start / Main Menu Screen -->
-    <section id="start-screen" class="screen quiz-card screen-visible">
-      <span class="badge" id="quiz-badge">❄️ Winter Quiz</span>
-      <h1 id="quiz-title">Winter Quiz</h1>
-      <p id="quiz-description" class="subtitle">
-        Test your winter knowledge with these 5 cozy questions! ⛄
-      </p>
+    <section id="start-screen" class="screen start-layout screen-visible">
+      <div class="quiz-card start-card">
+        <h1 id="quiz-title" class="start-title">Winter Quiz</h1>
 
-      <div class="meta-row">
-        <div class="meta-pill">
-          <span class="meta-label">📝 Questions</span>
-          <strong id="meta-question-count">0</strong>
-        </div>
-        <div class="meta-pill">
-          <span class="meta-label">🎮 Controls</span>
-          <strong>Click or 1–4</strong>
-        </div>
-      </div>
-
-      <div class="mode-actions">
-        <button id="start-btn" class="btn btn-primary btn-lg" type="button">
-          ⛄ Play Solo
-        </button>
-        <button id="open-mp-btn" class="btn btn-secondary btn-lg" type="button">
-          🌐 Multiplayer Room
-        </button>
-      </div>
-
-      <!-- Simple WebRTC Join / Create Panel -->
-      <div id="mp-panel" class="mp-panel hidden">
-        <div class="mp-divider">
-          <span>🌐 Play Together (WebRTC)</span>
-        </div>
-
-        <div class="field-group">
-          <label class="field-label" for="player-name-input">👤 Your Name</label>
-          <input
-            id="player-name-input"
-            class="text-input"
-            type="text"
-            maxlength="20"
-            placeholder="e.g. Frosty"
-            autocomplete="nickname"
-          />
-        </div>
-
-        <div class="mp-join-row">
-          <div class="field-group">
-            <label class="field-label" for="room-code-input">🔑 Room Code</label>
-            <input
-              id="room-code-input"
-              class="text-input code-input"
-              type="text"
-              maxlength="8"
-              placeholder="e.g. K7M4P"
-              autocomplete="off"
-            />
-          </div>
-          <button id="join-room-btn" class="btn btn-primary" type="button">
-            🚪 Join Room
+        <div class="mode-actions">
+          <button id="start-btn" class="btn btn-primary btn-lg" type="button">
+            ⛄ Solo
+          </button>
+          <button id="open-mp-btn" class="btn btn-secondary btn-lg" type="button">
+            🌐 Multiplayer
           </button>
         </div>
 
-        <div class="mp-or">or start your own room</div>
+        <!-- Simple WebRTC Join / Create Panel -->
+        <div id="mp-panel" class="mp-panel hidden">
+          <div class="mp-divider">
+            <span>🌐 Play Together (WebRTC)</span>
+          </div>
 
-        <button id="create-room-btn" class="btn btn-secondary" type="button">
-          ✨ Create New Room
-        </button>
+          <div class="field-group">
+            <label class="field-label" for="player-name-input">👤 Your Name</label>
+            <input
+              id="player-name-input"
+              class="text-input"
+              type="text"
+              maxlength="20"
+              placeholder="e.g. Frosty"
+              autocomplete="nickname"
+            />
+          </div>
 
-        <p id="mp-status" class="mp-status hidden" role="status"></p>
+          <div class="mp-join-row">
+            <div class="field-group">
+              <label class="field-label" for="room-code-input">🔑 Room Code</label>
+              <input
+                id="room-code-input"
+                class="text-input code-input"
+                type="text"
+                maxlength="8"
+                placeholder="e.g. K7M4P"
+                autocomplete="off"
+              />
+            </div>
+            <button id="join-room-btn" class="btn btn-primary" type="button">
+              🚪 Join Room
+            </button>
+          </div>
+
+          <div class="mp-or">or start your own room</div>
+
+          <button id="create-room-btn" class="btn btn-secondary" type="button">
+            ✨ Create New Room
+          </button>
+
+          <p id="mp-status" class="mp-status hidden" role="status"></p>
+        </div>
       </div>
+
+      <!-- Questions Count Square Box on the Right -->
+      <label class="questions-side-box" for="question-count-input" title="Click to choose how many questions to play">
+        <span class="questions-box-label">📝 Questions</span>
+        <input
+          id="question-count-input"
+          class="questions-count-input"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="5"
+          value="5"
+          aria-label="Number of questions"
+        />
+        <span id="question-count-max" class="questions-box-hint">Max: 5</span>
+      </label>
     </section>
 
     <!-- Multiplayer Lobby Screen -->
@@ -250,7 +253,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
-  <script src="multiplayer.js?v=1"></script>
-  <script src="app.js?v=5"></script>
+  <script src="multiplayer.js?v=2"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

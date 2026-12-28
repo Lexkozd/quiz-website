@@ -12,10 +12,9 @@
   const allScreens = [startScreen, lobbyScreen, quizScreen, resultScreen];
 
   // Start screen elements
-  const quizBadgeEl = document.getElementById("quiz-badge");
   const quizTitleEl = document.getElementById("quiz-title");
-  const quizDescriptionEl = document.getElementById("quiz-description");
-  const metaQuestionCountEl = document.getElementById("meta-question-count");
+  const questionCountInput = document.getElementById("question-count-input");
+  const questionCountMaxEl = document.getElementById("question-count-max");
   const startBtn = document.getElementById("start-btn");
   const openMpBtn = document.getElementById("open-mp-btn");
   const mpPanel = document.getElementById("mp-panel");
@@ -69,12 +68,28 @@
   let activeScreen = startScreen;
   let screenTransitionToken = 0;
   let questionTransitionTimer = null;
+  let activeQuestions = questions.slice();
   let currentIndex = 0;
   let score = 0;
   let answered = false;
   let userAnswers = [];
   let isMultiplayer = false;
   let latestPlayers = [];
+
+  function getSelectedQuestionCount() {
+    if (questions.length === 0) return 0;
+    const raw = parseInt(questionCountInput.value, 10);
+    const clamped = Number.isNaN(raw)
+      ? questions.length
+      : Math.max(1, Math.min(questions.length, raw));
+    questionCountInput.value = String(clamped);
+    return clamped;
+  }
+
+  function applyQuestionCount(count) {
+    const safeCount = Math.max(1, Math.min(questions.length, Number(count) || questions.length));
+    activeQuestions = questions.slice(0, safeCount);
+  }
 
   // Theme handling
   function applyTheme(themeName) {
@@ -241,7 +256,7 @@
       left.textContent = `${rank} ${player.name}${youTag}`;
 
       const right = document.createElement("strong");
-      right.textContent = `⭐ ${player.score} / ${questions.length}`;
+      right.textContent = `⭐ ${player.score} / ${activeQuestions.length}`;
 
       li.appendChild(left);
       li.appendChild(right);
@@ -255,6 +270,7 @@
     isMultiplayer = false;
     mp?.leaveRoom();
     mpLiveBarEl.classList.add("hidden");
+    applyQuestionCount(getSelectedQuestionCount());
     currentIndex = 0;
     score = 0;
     answered = false;
@@ -264,7 +280,10 @@
   }
 
   // Multiplayer question sync
-  function openMultiplayerQuestion(index, animateSwap) {
+  function openMultiplayerQuestion(index, animateSwap, totalCount) {
+    if (totalCount) {
+      applyQuestionCount(totalCount);
+    }
     if (index === 0) {
       score = 0;
       userAnswers = [];
@@ -286,13 +305,13 @@
     }
 
     const mountQuestion = () => {
-      const current = questions[currentIndex];
+      const current = activeQuestions[currentIndex];
       if (!current) return;
       answered = false;
 
-      questionCounterEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
+      questionCounterEl.textContent = `Question ${currentIndex + 1} of ${activeQuestions.length}`;
       scoreCounterEl.textContent = `⭐ Score: ${score}`;
-      progressFillEl.style.width = `${(currentIndex / questions.length) * 100}%`;
+      progressFillEl.style.width = `${(currentIndex / activeQuestions.length) * 100}%`;
       questionTextEl.textContent = current.question;
 
       feedbackBoxEl.className = "feedback-box hidden";
@@ -357,7 +376,7 @@
     if (answered) return;
     answered = true;
 
-    const current = questions[currentIndex];
+    const current = activeQuestions[currentIndex];
     const isCorrect = selectedIndex === current.answerIndex;
     if (isCorrect) {
       score += 1;
@@ -371,7 +390,7 @@
     });
 
     scoreCounterEl.textContent = `⭐ Score: ${score}`;
-    progressFillEl.style.width = `${((currentIndex + 1) / questions.length) * 100}%`;
+    progressFillEl.style.width = `${((currentIndex + 1) / activeQuestions.length) * 100}%`;
 
     const buttons = optionsListEl.querySelectorAll(".option-btn");
     buttons.forEach((btn, idx) => {
@@ -395,7 +414,7 @@
       if (mpState.isHost) {
         mp.hostRecordLocalAnswer(currentIndex, isCorrect);
         nextBtn.textContent =
-          currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+          currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
         nextBtn.classList.remove("hidden");
         const answeredCount = latestPlayers.filter((p) => p.answered).length;
         keyboardHintEl.textContent = `👥 ${answeredCount}/${latestPlayers.length} answered • Press Enter for next`;
@@ -406,7 +425,7 @@
       }
     } else {
       nextBtn.textContent =
-        currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+        currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
       nextBtn.classList.remove("hidden");
       keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
     }
@@ -418,7 +437,7 @@
 
     if (isMultiplayer) {
       if (!mp.getState().isHost) return;
-      if (nextIdx < questions.length) {
+      if (nextIdx < activeQuestions.length) {
         mp.hostNextQuestion(nextIdx);
         openMultiplayerQuestion(nextIdx, true);
       } else {
@@ -429,7 +448,7 @@
     }
 
     currentIndex = nextIdx;
-    if (currentIndex < questions.length) {
+    if (currentIndex < activeQuestions.length) {
       renderQuestion(true);
     } else {
       showResults();
@@ -446,10 +465,10 @@
   function showResults() {
     showScreen(resultScreen);
 
-    const total = questions.length || 1;
+    const total = activeQuestions.length || 1;
     const percent = Math.round((score / total) * 100);
     resultPercentageEl.textContent = `${percent}%`;
-    resultFractionEl.textContent = `${score} / ${questions.length}`;
+    resultFractionEl.textContent = `${score} / ${activeQuestions.length}`;
     resultMessageEl.textContent = getResultMessage(percent);
 
     if (isMultiplayer) {
@@ -561,13 +580,14 @@
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, msg, "error");
       },
-      onJoined: (roomCode, players, phase, qIndex) => {
+      onJoined: (roomCode, players, phase, qIndex, totalCount) => {
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
         isMultiplayer = true;
+        if (totalCount) applyQuestionCount(totalCount);
         renderPlayers(players);
         if (phase === "playing") {
-          openMultiplayerQuestion(qIndex, false);
+          openMultiplayerQuestion(qIndex, false, totalCount);
         } else if (phase === "results") {
           showResults();
         } else {
@@ -575,7 +595,8 @@
         }
       },
       onPlayersUpdated: (players) => renderPlayers(players),
-      onQuestion: (index) => openMultiplayerQuestion(index, activeScreen === quizScreen),
+      onQuestion: (index, totalCount) =>
+        openMultiplayerQuestion(index, activeScreen === quizScreen, totalCount),
       onResults: (players) => {
         renderPlayers(players);
         showResults();
@@ -606,10 +627,23 @@
   function init() {
     initTheme();
     document.title = data.title || "Winter Quiz";
-    quizBadgeEl.textContent = data.badge || "❄️ Winter Quiz";
     quizTitleEl.textContent = data.title || "Winter Quiz";
-    quizDescriptionEl.textContent = data.description || "";
-    metaQuestionCountEl.textContent = String(questions.length);
+
+    const maxCount = Math.max(1, questions.length);
+    questionCountInput.min = "1";
+    questionCountInput.max = String(maxCount);
+    questionCountInput.value = String(questions.length);
+    questionCountMaxEl.textContent = `Max: ${questions.length}`;
+
+    questionCountInput.addEventListener("change", () => {
+      getSelectedQuestionCount();
+    });
+    questionCountInput.addEventListener("blur", () => {
+      getSelectedQuestionCount();
+    });
+    questionCountInput.addEventListener("focus", () => {
+      questionCountInput.select();
+    });
 
     try {
       const savedName = localStorage.getItem(NAME_STORAGE_KEY);
@@ -673,8 +707,10 @@
 
   hostStartBtn.addEventListener("click", () => {
     if (!mp.getState().isHost) return;
-    mp.hostStartQuiz();
-    openMultiplayerQuestion(0, false);
+    const count = getSelectedQuestionCount();
+    applyQuestionCount(count);
+    mp.hostStartQuiz(count);
+    openMultiplayerQuestion(0, false, count);
   });
 
   leaveRoomBtn.addEventListener("click", handleLeaveRoom);
@@ -683,8 +719,10 @@
   restartBtn.addEventListener("click", () => {
     if (isMultiplayer) {
       if (!mp.getState().isHost) return;
-      mp.hostStartQuiz();
-      openMultiplayerQuestion(0, false);
+      const count = getSelectedQuestionCount();
+      applyQuestionCount(count);
+      mp.hostStartQuiz(count);
+      openMultiplayerQuestion(0, false, count);
     } else {
       startSoloQuiz();
     }
@@ -703,8 +741,8 @@
 
     if (!answered) {
       const num = Number(event.key);
-      const current = questions[currentIndex];
-      if (num >= 1 && num <= current.options.length) {
+      const current = activeQuestions[currentIndex];
+      if (current && num >= 1 && num <= current.options.length) {
         selectAnswer(num - 1);
       }
     } else if (event.key === "Enter") {

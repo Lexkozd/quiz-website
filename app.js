@@ -101,9 +101,10 @@
   let isMultiplayer = false;
   let latestPlayers = [];
 
-  // Host-only music controls
+  // Host-only music controls (never shown on main menu or multiplayer guest devices)
   function canPlayMusicOnThisDevice() {
-    if (!isMultiplayer) return activeScreen !== startScreen;
+    if (activeScreen === startScreen) return false;
+    if (!isMultiplayer) return true;
     return Boolean(mp?.getState().isHost);
   }
 
@@ -313,12 +314,14 @@
     }
 
     if (activeScreen === screenToShow && !screenToShow.classList.contains("hidden")) {
+      updateMusicButton();
       return;
     }
 
     const token = ++screenTransitionToken;
     const prevScreen = activeScreen;
     activeScreen = screenToShow;
+    updateMusicButton();
 
     const revealNext = () => {
       if (token !== screenTransitionToken) return;

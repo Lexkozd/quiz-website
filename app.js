@@ -216,6 +216,30 @@
     return clamped;
   }
 
+  function buildRandomQuestionOrder(count) {
+    const safeCount = Math.max(1, Math.min(questions.length, Number(count) || questions.length));
+    const indices = Array.from({ length: questions.length }, (_, i) => i);
+    // Fisher-Yates shuffle over the entire expandable question pool
+    for (let i = indices.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+    return indices.slice(0, safeCount);
+  }
+
+  function applyQuestionOrder(order, fallbackCount) {
+    if (Array.isArray(order) && order.length > 0) {
+      const mapped = order
+        .map((idx) => questions[idx])
+        .filter((q) => q && typeof q === "object");
+      if (mapped.length > 0) {
+        activeQuestions = mapped;
+        return activeQuestions.length;
+      }
+    }
+    return applyQuestionCount(fallbackCount);
+  }
+
   function applyQuestionCount(count) {
     const safeCount = Math.max(1, Math.min(questions.length, Number(count) || questions.length));
     activeQuestions = questions.slice(0, safeCount);
@@ -433,7 +457,8 @@
     isMultiplayer = false;
     mp?.leaveRoom();
     mpLiveBarEl.classList.add("hidden");
-    applyQuestionCount(clampQuestionInput(soloQuestionCountInput));
+    const randomOrder = buildRandomQuestionOrder(clampQuestionInput(soloQuestionCountInput));
+    applyQuestionOrder(randomOrder);
     currentIndex = 0;
     score = 0;
     answered = false;
@@ -444,9 +469,17 @@
   }
 
   // Multiplayer question sync
-  function openMultiplayerQuestion(index, animateSwap, totalCount, restoredAnswerIndex = null) {
+  function openMultiplayerQuestion(
+    index,
+    animateSwap,
+    totalCount,
+    restoredAnswerIndex = null,
+    questionOrder = null
+  ) {
     clearAutoAdvance();
-    if (totalCount) {
+    if (Array.isArray(questionOrder) && questionOrder.length > 0) {
+      applyQuestionOrder(questionOrder, totalCount);
+    } else if (totalCount) {
       applyQuestionCount(totalCount);
     }
     if (index === 0 && restoredAnswerIndex === null) {
@@ -783,12 +816,12 @@
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, msg, "error");
       },
-      onJoined: (roomCode, players, phase, qIndex, totalCount, restoredPlayer) => {
+      onJoined: (roomCode, players, phase, qIndex, totalCount, restoredPlayer, questionOrder) => {
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
         isMultiplayer = true;
         stopHostMusic(); // Guests never play background music
-        const count = applyQuestionCount(totalCount || questions.length);
+        const count = applyQuestionOrder(questionOrder, totalCount || questions.length);
 
         // Restore player's saved score & answers if rejoining with the same name
         if (restoredPlayer) {
@@ -805,7 +838,7 @@
             restoredPlayer && restoredPlayer.lastAnsweredIndex === qIndex
               ? restoredPlayer.lastSelectedIndex
               : null;
-          openMultiplayerQuestion(qIndex, false, count, alreadyAnsweredThis);
+          openMultiplayerQuestion(qIndex, false, count, alreadyAnsweredThis, questionOrder);
         } else if (phase === "results") {
           showResults();
         } else {
@@ -817,8 +850,8 @@
         const count = applyQuestionCount(totalCount);
         lobbyQuestionDisplayEl.textContent = String(count);
       },
-      onQuestion: (index, totalCount) =>
-        openMultiplayerQuestion(index, activeScreen === quizScreen, totalCount),
+      onQuestion: (index, totalCount, questionOrder) =>
+        openMultiplayerQuestion(index, activeScreen === quizScreen, totalCount, null, questionOrder),
       onCountdown: (qIndex, seconds) => {
         if (activeScreen === quizScreen && qIndex === currentIndex) {
           startAutoAdvance(seconds, false);
@@ -983,14 +1016,17 @@
     }
   });
 
-  hostStartBtn.addEventListener("click", () => {
+  function startMultiplayerRound() {
     if (!mp.getState().isHost) return;
     const count = clampQuestionInput(lobbyQuestionCountInput);
-    applyQuestionCount(count);
-    mp.hostStartQuiz(count);
+    const randomOrder = buildRandomQuestionOrder(count);
+    applyQuestionOrder(randomOrder, count);
+    mp.hostStartQuiz(randomOrder);
     startHostMusic();
-    openMultiplayerQuestion(0, false, count);
-  });
+    openMultiplayerQuestion(0, false, count, null, randomOrder);
+  }
+
+  hostStartBtn.addEventListener("click", startMultiplayerRound);
 
   exitBtn.addEventListener("click", openExitModal);
   stayBtn.addEventListener("click", closeExitModal);
@@ -1020,11 +1056,7 @@
 
   restartBtn.addEventListener("click", () => {
     if (isMultiplayer) {
-      if (!mp.getState().isHost) return;
-      const count = clampQuestionInput(lobbyQuestionCountInput);
-      applyQuestionCount(count);
-      mp.hostStartQuiz(count);
-      openMultiplayerQuestion(0, false, count);
+      startMultiplayerRound();
     } else {
       startSoloQuiz();
     }

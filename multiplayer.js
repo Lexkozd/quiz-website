@@ -28,7 +28,8 @@
     playerName: "",
     phase: "idle", // idle | lobby | playing | results
     currentQuestionIndex: 0,
-    totalQuestions: 0
+    totalQuestions: 0,
+    questionOrder: []
   };
   let connectTimer = null;
 
@@ -109,7 +110,8 @@
       playerName: "",
       phase: "idle",
       currentQuestionIndex: 0,
-      totalQuestions: 0
+      totalQuestions: 0,
+      questionOrder: []
     };
   }
 
@@ -252,6 +254,7 @@
             phase: state.phase,
             questionIndex: state.currentQuestionIndex,
             totalQuestions: state.totalQuestions,
+            questionOrder: state.questionOrder,
             restoredPlayer
           });
           notifyPlayersUpdated();
@@ -365,13 +368,15 @@
           state.playerKey = msg.playerKey || state.playerKey;
           state.currentQuestionIndex = Number(msg.questionIndex) || 0;
           state.totalQuestions = Number(msg.totalQuestions) || 0;
+          state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
           callbacks.onJoined?.(
             roomCode,
             msg.players || [],
             state.phase,
             state.currentQuestionIndex,
             state.totalQuestions,
-            msg.restoredPlayer || null
+            msg.restoredPlayer || null,
+            state.questionOrder
           );
         } else if (msg.type === "players") {
           callbacks.onPlayersUpdated?.(msg.players || []);
@@ -384,8 +389,15 @@
           state.phase = "playing";
           state.currentQuestionIndex = Number(msg.index) || 0;
           if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
+          if (Array.isArray(msg.questionOrder) && msg.questionOrder.length > 0) {
+            state.questionOrder = msg.questionOrder;
+          }
           if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onQuestion?.(state.currentQuestionIndex, state.totalQuestions);
+          callbacks.onQuestion?.(
+            state.currentQuestionIndex,
+            state.totalQuestions,
+            state.questionOrder
+          );
         } else if (msg.type === "countdown") {
           callbacks.onCountdown?.(Number(msg.questionIndex), Number(msg.seconds) || 5);
         } else if (msg.type === "results") {
@@ -428,11 +440,12 @@
     broadcast({ type: "settings", totalQuestions: state.totalQuestions });
   }
 
-  function hostStartQuiz(totalQuestions) {
+  function hostStartQuiz(questionOrder) {
     if (!state.isHost) return;
     state.phase = "playing";
     state.currentQuestionIndex = 0;
-    state.totalQuestions = Number(totalQuestions) || 0;
+    state.questionOrder = Array.isArray(questionOrder) ? questionOrder : [];
+    state.totalQuestions = state.questionOrder.length;
     playersMap.forEach((p) => {
       p.score = 0;
       p.answered = false;
@@ -445,6 +458,7 @@
       type: "question",
       index: 0,
       totalQuestions: state.totalQuestions,
+      questionOrder: state.questionOrder,
       players: list
     });
     callbacks.onPlayersUpdated?.(list);
@@ -462,6 +476,7 @@
       type: "question",
       index,
       totalQuestions: state.totalQuestions,
+      questionOrder: state.questionOrder,
       players: list
     });
     callbacks.onPlayersUpdated?.(list);

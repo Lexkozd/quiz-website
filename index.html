@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=11" />
+  <link rel="stylesheet" href="styles.css?v=12" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -17,10 +17,15 @@
     <div class="bg-slide bg-aurora"></div>
   </div>
 
-  <!-- Exit Button (shown outside main menu) -->
-  <button id="exit-btn" class="exit-floating-btn hidden" type="button" aria-label="Exit to main menu">
-    🚪 Exit
-  </button>
+  <!-- Top-Left Controls (Exit + Host Music Toggle) -->
+  <div class="top-left-controls">
+    <button id="exit-btn" class="floating-pill-btn hidden" type="button" aria-label="Exit to main menu">
+      🚪 Exit
+    </button>
+    <button id="music-toggle-btn" class="floating-pill-btn hidden" type="button" aria-label="Toggle music" title="Winter Quiz Music">
+      🔊 Music
+    </button>
+  </div>
 
   <!-- Theme Switcher -->
   <nav class="theme-switcher" aria-label="Theme switcher">
@@ -294,11 +299,11 @@
         Are you sure you want to leave?
       </p>
       <div class="modal-actions">
-        <button id="stay-btn" class="btn btn-primary" type="button">
-          Stay
-        </button>
         <button id="confirm-leave-btn" class="btn btn-danger" type="button">
           Leave
+        </button>
+        <button id="stay-btn" class="btn btn-primary" type="button">
+          Stay
         </button>
       </div>
     </div>
@@ -306,7 +311,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
-  <script src="multiplayer.js?v=4"></script>
-  <script src="app.js?v=9"></script>
+  <script src="multiplayer.js?v=5"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>

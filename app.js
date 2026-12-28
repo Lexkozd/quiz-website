@@ -28,6 +28,7 @@
 
   // Global controls & Exit modal
   const exitBtn = document.getElementById("exit-btn");
+  const musicToggleBtn = document.getElementById("music-toggle-btn");
   const exitModal = document.getElementById("exit-modal");
   const exitModalDescEl = document.getElementById("exit-modal-desc");
   const stayBtn = document.getElementById("stay-btn");
@@ -74,11 +75,24 @@
   const THEME_STORAGE_KEY = "winter-quiz-theme";
   const NAME_STORAGE_KEY = "winter-quiz-player-name";
   const VALID_THEMES = new Set(["snow", "forest", "fireplace", "aurora"]);
+  const AUTO_ADVANCE_SECONDS = 5;
+
+  // Music tracks (host device / solo only — never plays on multiplayer guests)
+  const MUSIC_TRACKS = [
+    { name: "Winter Quiz", src: "Assets/Winter%20Quiz.mp3" }
+  ];
+  const bgMusic = new Audio(MUSIC_TRACKS[0].src);
+  bgMusic.loop = true;
+  bgMusic.volume = 0;
+  let musicMuted = false;
+  let musicFadeTimer = null;
 
   // App state
   let activeScreen = startScreen;
   let screenTransitionToken = 0;
   let questionTransitionTimer = null;
+  let autoAdvanceInterval = null;
+  let autoAdvanceQuestionIndex = -1;
   let activeQuestions = questions.slice();
   let currentIndex = 0;
   let score = 0;
@@ -86,6 +100,111 @@
   let userAnswers = [];
   let isMultiplayer = false;
   let latestPlayers = [];
+
+  // Host-only music controls
+  function canPlayMusicOnThisDevice() {
+    if (!isMultiplayer) return activeScreen !== startScreen;
+    return Boolean(mp?.getState().isHost);
+  }
+
+  function updateMusicButton() {
+    const allowed = canPlayMusicOnThisDevice();
+    musicToggleBtn.classList.toggle("hidden", !allowed);
+    if (!allowed) return;
+    musicToggleBtn.textContent = musicMuted ? "🔇 Muted" : "🔊 Music";
+    musicToggleBtn.setAttribute("aria-pressed", String(!musicMuted));
+  }
+
+  function fadeMusicTo(targetVolume, onDone) {
+    if (musicFadeTimer) {
+      clearInterval(musicFadeTimer);
+      musicFadeTimer = null;
+    }
+    const step = 0.04;
+    musicFadeTimer = setInterval(() => {
+      const diff = targetVolume - bgMusic.volume;
+      if (Math.abs(diff) <= step) {
+        bgMusic.volume = targetVolume;
+        clearInterval(musicFadeTimer);
+        musicFadeTimer = null;
+        onDone?.();
+      } else {
+        bgMusic.volume = Math.max(0, Math.min(1, bgMusic.volume + Math.sign(diff) * step));
+      }
+    }, 45);
+  }
+
+  function startHostMusic() {
+    if (!canPlayMusicOnThisDevice()) {
+      stopHostMusic();
+      return;
+    }
+    updateMusicButton();
+    if (musicMuted) return;
+    bgMusic.play().then(() => {
+      fadeMusicTo(0.45);
+    }).catch(() => {
+      // Browser autoplay policy may wait for next click; toggle button remains ready.
+    });
+  }
+
+  function stopHostMusic() {
+    if (musicFadeTimer) {
+      clearInterval(musicFadeTimer);
+      musicFadeTimer = null;
+    }
+    bgMusic.pause();
+    bgMusic.currentTime = 0;
+    bgMusic.volume = 0;
+    updateMusicButton();
+  }
+
+  // Auto-advance 5-second countdown helpers
+  function clearAutoAdvance() {
+    if (autoAdvanceInterval) {
+      clearInterval(autoAdvanceInterval);
+      autoAdvanceInterval = null;
+    }
+    autoAdvanceQuestionIndex = -1;
+  }
+
+  function startAutoAdvance(seconds, shouldTriggerAdvance) {
+    clearAutoAdvance();
+    autoAdvanceQuestionIndex = currentIndex;
+    let remaining = Math.max(1, Math.round(seconds));
+    const isLast = currentIndex === activeQuestions.length - 1;
+
+    const renderCountdownHint = () => {
+      const nextLabel = isLast ? "Results" : "Next question";
+      keyboardHintEl.textContent = `⏳ ${nextLabel} in ${remaining}s...`;
+    };
+
+    renderCountdownHint();
+    autoAdvanceInterval = setInterval(() => {
+      remaining -= 1;
+      if (remaining <= 0) {
+        clearAutoAdvance();
+        if (shouldTriggerAdvance && activeScreen === quizScreen) {
+          nextQuestion();
+        }
+      } else {
+        renderCountdownHint();
+      }
+    }, 1000);
+  }
+
+  function checkMultiplayerAutoAdvance() {
+    if (!isMultiplayer || !mp?.getState().isHost) return;
+    if (activeScreen !== quizScreen) return;
+    if (autoAdvanceQuestionIndex === currentIndex) return;
+
+    const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
+    if (connectedPlayers.length === 0) return;
+    if (!connectedPlayers.every((p) => p.answered)) return;
+
+    mp.hostBroadcastCountdown(currentIndex, AUTO_ADVANCE_SECONDS);
+    startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
+  }
 
   function clampQuestionInput(inputEl) {
     if (questions.length === 0) return 0;
@@ -159,6 +278,9 @@
     document.body.classList.toggle("bg-blurred", isQuiz);
     document.body.classList.toggle("quiz-mode", isQuiz);
     exitBtn.classList.toggle("hidden", screenToShow === startScreen);
+    if (!isQuiz) {
+      clearAutoAdvance();
+    }
 
     if (activeScreen === screenToShow && !screenToShow.classList.contains("hidden")) {
       return;
@@ -259,11 +381,15 @@
         mpLiveBarEl.appendChild(chip);
       });
 
-      // Update host hint with answered count when waiting
+      // Update host hint with answered count when waiting, and auto-advance once everyone answers
       const mpState = mp.getState();
-      if (mpState.isHost && answered && !quizScreen.classList.contains("hidden")) {
-        const answeredCount = latestPlayers.filter((p) => p.answered).length;
-        keyboardHintEl.textContent = `👥 ${answeredCount}/${latestPlayers.length} answered • Press Enter for next`;
+      if (mpState.isHost && activeScreen === quizScreen) {
+        const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
+        const answeredCount = connectedPlayers.filter((p) => p.answered).length;
+        if (answered && autoAdvanceQuestionIndex !== currentIndex) {
+          keyboardHintEl.textContent = `👥 ${answeredCount}/${connectedPlayers.length} answered`;
+        }
+        checkMultiplayerAutoAdvance();
       }
     } else {
       mpLiveBarEl.classList.add("hidden");
@@ -303,6 +429,7 @@
   // Solo quiz start
   function startSoloQuiz() {
     if (questions.length === 0) return;
+    clearAutoAdvance();
     isMultiplayer = false;
     mp?.leaveRoom();
     mpLiveBarEl.classList.add("hidden");
@@ -312,11 +439,13 @@
     answered = false;
     userAnswers = [];
     showScreen(quizScreen);
+    startHostMusic();
     renderQuestion(false);
   }
 
   // Multiplayer question sync
   function openMultiplayerQuestion(index, animateSwap, totalCount, restoredAnswerIndex = null) {
+    clearAutoAdvance();
     if (totalCount) {
       applyQuestionCount(totalCount);
     }
@@ -332,6 +461,7 @@
     } else {
       renderQuestion(animateSwap, restoredAnswerIndex);
     }
+    updateMusicButton();
   }
 
   function renderQuestion(withFadeOut = false, restoredAnswerIndex = null) {
@@ -444,17 +574,23 @@
         nextBtn.textContent =
           currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
         nextBtn.classList.remove("hidden");
-        const answeredCount = latestPlayers.filter((p) => p.answered).length;
-        keyboardHintEl.textContent = `👥 ${answeredCount}/${latestPlayers.length} answered • Press Enter for next`;
+        const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
+        const answeredCount = connectedPlayers.filter((p) => p.answered).length;
+        if (autoAdvanceQuestionIndex !== currentIndex) {
+          keyboardHintEl.textContent = `👥 ${answeredCount}/${connectedPlayers.length} answered`;
+        }
+        checkMultiplayerAutoAdvance();
       } else {
         nextBtn.classList.add("hidden");
-        keyboardHintEl.textContent = "⏳ Waiting for host to continue...";
+        if (autoAdvanceQuestionIndex !== currentIndex) {
+          keyboardHintEl.textContent = "⏳ Waiting for everyone to answer...";
+        }
       }
     } else {
       nextBtn.textContent =
         currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
       nextBtn.classList.remove("hidden");
-      keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
+      startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
     }
   }
 
@@ -488,7 +624,8 @@
   }
 
   function nextQuestion() {
-    if (!answered) return;
+    if (!answered && !(isMultiplayer && mp?.getState().isHost)) return;
+    clearAutoAdvance();
     const nextIdx = currentIndex + 1;
 
     if (isMultiplayer) {
@@ -587,6 +724,11 @@
 
     renderPlayers(players);
     showScreen(lobbyScreen);
+    if (isHost) {
+      startHostMusic();
+    } else {
+      stopHostMusic();
+    }
   }
 
   function handleCreateRoom() {
@@ -645,6 +787,7 @@
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
         isMultiplayer = true;
+        stopHostMusic(); // Guests never play background music
         const count = applyQuestionCount(totalCount || questions.length);
 
         // Restore player's saved score & answers if rejoining with the same name
@@ -676,14 +819,23 @@
       },
       onQuestion: (index, totalCount) =>
         openMultiplayerQuestion(index, activeScreen === quizScreen, totalCount),
+      onCountdown: (qIndex, seconds) => {
+        if (activeScreen === quizScreen && qIndex === currentIndex) {
+          startAutoAdvance(seconds, false);
+        }
+      },
       onResults: (players) => {
+        clearAutoAdvance();
         renderPlayers(players);
         showResults();
       },
       onReturnToLobby: (players) => {
+        clearAutoAdvance();
         enterLobby(mp.getState().roomCode, false, players, activeQuestions.length);
       },
       onHostDisconnected: () => {
+        clearAutoAdvance();
+        stopHostMusic();
         isMultiplayer = false;
         mpLiveBarEl.classList.add("hidden");
         setActiveMenuTab("multiplayer");
@@ -717,6 +869,7 @@
   }
 
   function handleLeaveRoom() {
+    clearAutoAdvance();
     closeExitModal();
     mp?.leaveRoom();
     isMultiplayer = false;
@@ -725,6 +878,7 @@
     setMpButtonsBusy(false);
     setMpStatus(mpStatusEl, "");
     showScreen(startScreen);
+    stopHostMusic();
   }
 
   function init() {
@@ -834,12 +988,26 @@
     const count = clampQuestionInput(lobbyQuestionCountInput);
     applyQuestionCount(count);
     mp.hostStartQuiz(count);
+    startHostMusic();
     openMultiplayerQuestion(0, false, count);
   });
 
   exitBtn.addEventListener("click", openExitModal);
   stayBtn.addEventListener("click", closeExitModal);
   confirmLeaveBtn.addEventListener("click", handleLeaveRoom);
+
+  musicToggleBtn.addEventListener("click", () => {
+    if (!canPlayMusicOnThisDevice()) return;
+    musicMuted = !musicMuted;
+    if (musicMuted) {
+      fadeMusicTo(0, () => {
+        if (musicMuted) bgMusic.pause();
+      });
+    } else {
+      startHostMusic();
+    }
+    updateMusicButton();
+  });
 
   exitModal.addEventListener("click", (event) => {
     if (event.target === exitModal) {
@@ -866,7 +1034,9 @@
     if (isMultiplayer) {
       openExitModal();
     } else {
+      clearAutoAdvance();
       showScreen(startScreen);
+      stopHostMusic();
     }
   });
 

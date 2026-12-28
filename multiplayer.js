@@ -386,6 +386,8 @@
           if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
           if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
           callbacks.onQuestion?.(state.currentQuestionIndex, state.totalQuestions);
+        } else if (msg.type === "countdown") {
+          callbacks.onCountdown?.(Number(msg.questionIndex), Number(msg.seconds) || 5);
         } else if (msg.type === "results") {
           state.phase = "results";
           if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
@@ -465,6 +467,11 @@
     callbacks.onPlayersUpdated?.(list);
   }
 
+  function hostBroadcastCountdown(questionIndex, seconds = 5) {
+    if (!state.isHost) return;
+    broadcast({ type: "countdown", questionIndex, seconds });
+  }
+
   function hostShowResults() {
     if (!state.isHost) return;
     state.phase = "results";
@@ -519,6 +526,7 @@
     hostSetTotalQuestions,
     hostStartQuiz,
     hostNextQuestion,
+    hostBroadcastCountdown,
     hostShowResults,
     hostReturnToLobby,
     hostRecordLocalAnswer,

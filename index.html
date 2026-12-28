@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true"></div>
@@ -60,8 +60,8 @@
   </nav>
 
   <main class="app">
-    <!-- Start Screen -->
-    <section id="start-screen" class="screen quiz-card">
+    <!-- Start / Main Menu Screen -->
+    <section id="start-screen" class="screen quiz-card screen-visible">
       <span class="badge" id="quiz-badge">❄️ Winter Quiz</span>
       <h1 id="quiz-title">Winter Quiz</h1>
       <p id="quiz-description" class="subtitle">
@@ -79,9 +79,97 @@
         </div>
       </div>
 
-      <button id="start-btn" class="btn btn-primary btn-lg" type="button">
-        ⛄ Start Quiz
-      </button>
+      <div class="mode-actions">
+        <button id="start-btn" class="btn btn-primary btn-lg" type="button">
+          ⛄ Play Solo
+        </button>
+        <button id="open-mp-btn" class="btn btn-secondary btn-lg" type="button">
+          🌐 Multiplayer Room
+        </button>
+      </div>
+
+      <!-- Simple WebRTC Join / Create Panel -->
+      <div id="mp-panel" class="mp-panel hidden">
+        <div class="mp-divider">
+          <span>🌐 Play Together (WebRTC)</span>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="player-name-input">👤 Your Name</label>
+          <input
+            id="player-name-input"
+            class="text-input"
+            type="text"
+            maxlength="20"
+            placeholder="e.g. Frosty"
+            autocomplete="nickname"
+          />
+        </div>
+
+        <div class="mp-join-row">
+          <div class="field-group">
+            <label class="field-label" for="room-code-input">🔑 Room Code</label>
+            <input
+              id="room-code-input"
+              class="text-input code-input"
+              type="text"
+              maxlength="8"
+              placeholder="e.g. K7M4P"
+              autocomplete="off"
+            />
+          </div>
+          <button id="join-room-btn" class="btn btn-primary" type="button">
+            🚪 Join Room
+          </button>
+        </div>
+
+        <div class="mp-or">or start your own room</div>
+
+        <button id="create-room-btn" class="btn btn-secondary" type="button">
+          ✨ Create New Room
+        </button>
+
+        <p id="mp-status" class="mp-status hidden" role="status"></p>
+      </div>
+    </section>
+
+    <!-- Multiplayer Lobby Screen -->
+    <section id="lobby-screen" class="screen quiz-card hidden" aria-live="polite">
+      <div class="lobby-top">
+        <span class="badge">🌐 Multiplayer Lobby</span>
+        <span id="lobby-role-badge" class="role-pill">👑 Host</span>
+      </div>
+
+      <div class="room-code-card">
+        <span class="room-code-label">Share this Room Code</span>
+        <div class="room-code-row">
+          <strong id="lobby-room-code" class="room-code-value">-----</strong>
+          <button id="copy-code-btn" class="btn btn-secondary btn-sm" type="button">
+            📋 Copy
+          </button>
+        </div>
+      </div>
+
+      <p id="lobby-status" class="mp-status info">Waiting for players to join...</p>
+
+      <div class="players-section">
+        <h3 class="players-heading">
+          👥 Players in Room (<span id="lobby-player-count">0</span>)
+        </h3>
+        <ul id="lobby-players-list" class="players-list"></ul>
+      </div>
+
+      <div class="lobby-actions">
+        <button id="host-start-btn" class="btn btn-primary btn-lg hidden" type="button">
+          ⛄ Start Quiz for Everyone
+        </button>
+        <p id="guest-wait-msg" class="guest-wait hidden">
+          ⏳ Waiting for the host to start the quiz...
+        </p>
+        <button id="leave-room-btn" class="btn btn-secondary" type="button">
+          🚪 Leave Room
+        </button>
+      </div>
     </section>
 
     <!-- Question Screen -->
@@ -94,23 +182,28 @@
         <span id="score-counter" class="score-pill">⭐ Score: 0</span>
       </header>
 
-      <div class="question-banner">
-        <img
-          class="question-banner-img"
-          src="Assets/questionbanner.png"
-          alt=""
-          aria-hidden="true"
-        />
-        <div class="question-banner-content">
-          <h2 id="question-text" class="question-text"></h2>
+      <!-- Live Multiplayer Score Strip (shown only in multiplayer) -->
+      <div id="mp-live-bar" class="mp-live-bar hidden" aria-label="Room players"></div>
+
+      <div id="question-stage" class="question-stage">
+        <div class="question-banner">
+          <img
+            class="question-banner-img"
+            src="Assets/questionbanner.png"
+            alt=""
+            aria-hidden="true"
+          />
+          <div class="question-banner-content">
+            <h2 id="question-text" class="question-text"></h2>
+          </div>
         </div>
-      </div>
 
-      <div id="options-list" class="options-grid" role="group" aria-label="Answer choices"></div>
+        <div id="options-list" class="options-grid" role="group" aria-label="Answer choices"></div>
 
-      <div id="feedback-box" class="feedback-box hidden" role="status">
-        <strong id="feedback-title"></strong>
-        <p id="feedback-explanation"></p>
+        <div id="feedback-box" class="feedback-box hidden" role="status">
+          <strong id="feedback-title"></strong>
+          <p id="feedback-explanation"></p>
+        </div>
       </div>
 
       <div class="quiz-actions">
@@ -134,6 +227,12 @@
         <p id="result-message" class="result-message"></p>
       </div>
 
+      <!-- Multiplayer Leaderboard (shown only in multiplayer) -->
+      <div id="mp-leaderboard-section" class="leaderboard-section hidden">
+        <h3 class="review-title">🏆 Room Leaderboard</h3>
+        <ol id="mp-leaderboard-list" class="leaderboard-list"></ol>
+      </div>
+
       <div class="result-actions">
         <button id="restart-btn" class="btn btn-primary" type="button">
           🔄 Play Again
@@ -150,7 +249,9 @@
     </section>
   </main>
 
+  <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
-  <script src="app.js?v=4"></script>
+  <script src="multiplayer.js?v=1"></script>
+  <script src="app.js?v=5"></script>
 </body>
 </html>

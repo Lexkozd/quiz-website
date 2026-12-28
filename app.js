@@ -1,48 +1,82 @@
 (() => {
   const data = window.QUIZ_DATA;
+  const mp = window.QuizMultiplayer;
   const questions = Array.isArray(data?.questions) ? data.questions : [];
   const optionLetters = ["a", "b", "c", "d"];
 
-  // DOM elements
+  // Screens
   const startScreen = document.getElementById("start-screen");
+  const lobbyScreen = document.getElementById("lobby-screen");
   const quizScreen = document.getElementById("quiz-screen");
   const resultScreen = document.getElementById("result-screen");
+  const allScreens = [startScreen, lobbyScreen, quizScreen, resultScreen];
 
+  // Start screen elements
   const quizBadgeEl = document.getElementById("quiz-badge");
   const quizTitleEl = document.getElementById("quiz-title");
   const quizDescriptionEl = document.getElementById("quiz-description");
   const metaQuestionCountEl = document.getElementById("meta-question-count");
-
   const startBtn = document.getElementById("start-btn");
-  const nextBtn = document.getElementById("next-btn");
-  const restartBtn = document.getElementById("restart-btn");
-  const homeBtn = document.getElementById("home-btn");
+  const openMpBtn = document.getElementById("open-mp-btn");
+  const mpPanel = document.getElementById("mp-panel");
+  const playerNameInput = document.getElementById("player-name-input");
+  const roomCodeInput = document.getElementById("room-code-input");
+  const joinRoomBtn = document.getElementById("join-room-btn");
+  const createRoomBtn = document.getElementById("create-room-btn");
+  const mpStatusEl = document.getElementById("mp-status");
 
+  // Lobby screen elements
+  const lobbyRoleBadgeEl = document.getElementById("lobby-role-badge");
+  const lobbyRoomCodeEl = document.getElementById("lobby-room-code");
+  const copyCodeBtn = document.getElementById("copy-code-btn");
+  const lobbyStatusEl = document.getElementById("lobby-status");
+  const lobbyPlayerCountEl = document.getElementById("lobby-player-count");
+  const lobbyPlayersListEl = document.getElementById("lobby-players-list");
+  const hostStartBtn = document.getElementById("host-start-btn");
+  const guestWaitMsgEl = document.getElementById("guest-wait-msg");
+  const leaveRoomBtn = document.getElementById("leave-room-btn");
+
+  // Quiz screen elements
   const questionCounterEl = document.getElementById("question-counter");
   const scoreCounterEl = document.getElementById("score-counter");
   const progressFillEl = document.getElementById("progress-fill");
+  const mpLiveBarEl = document.getElementById("mp-live-bar");
+  const questionStageEl = document.getElementById("question-stage");
   const questionTextEl = document.getElementById("question-text");
   const optionsListEl = document.getElementById("options-list");
   const feedbackBoxEl = document.getElementById("feedback-box");
   const feedbackTitleEl = document.getElementById("feedback-title");
   const feedbackExplanationEl = document.getElementById("feedback-explanation");
   const keyboardHintEl = document.getElementById("keyboard-hint");
+  const nextBtn = document.getElementById("next-btn");
 
+  // Result screen elements
   const resultPercentageEl = document.getElementById("result-percentage");
   const resultFractionEl = document.getElementById("result-fraction");
   const resultMessageEl = document.getElementById("result-message");
+  const mpLeaderboardSection = document.getElementById("mp-leaderboard-section");
+  const mpLeaderboardList = document.getElementById("mp-leaderboard-list");
+  const restartBtn = document.getElementById("restart-btn");
+  const homeBtn = document.getElementById("home-btn");
   const reviewListEl = document.getElementById("review-list");
-  const themeButtons = document.querySelectorAll(".theme-btn");
 
+  const themeButtons = document.querySelectorAll(".theme-btn");
   const THEME_STORAGE_KEY = "winter-quiz-theme";
+  const NAME_STORAGE_KEY = "winter-quiz-player-name";
   const VALID_THEMES = new Set(["snow", "forest", "fireplace", "aurora"]);
 
-  // Quiz state
+  // App state
+  let activeScreen = startScreen;
+  let screenTransitionToken = 0;
+  let questionTransitionTimer = null;
   let currentIndex = 0;
   let score = 0;
   let answered = false;
   let userAnswers = [];
+  let isMultiplayer = false;
+  let latestPlayers = [];
 
+  // Theme handling
   function applyTheme(themeName) {
     const safeTheme = VALID_THEMES.has(themeName) ? themeName : "snow";
     document.body.dataset.theme = safeTheme;
@@ -56,7 +90,7 @@
     try {
       localStorage.setItem(THEME_STORAGE_KEY, safeTheme);
     } catch {
-      // Ignore storage errors in restricted environments.
+      // Ignore storage errors.
     }
   }
 
@@ -76,89 +110,247 @@
     });
   }
 
-  function init() {
-    initTheme();
-    document.title = data.title || "Winter Quiz";
-    quizBadgeEl.textContent = data.badge || "❄️ Winter Quiz";
-    quizTitleEl.textContent = data.title || "Winter Quiz";
-    quizDescriptionEl.textContent = data.description || "";
-    metaQuestionCountEl.textContent = String(questions.length);
+  // Smooth fade-out / fade-in screen switcher
+  function showScreen(screenToShow) {
+    const isQuiz = screenToShow === quizScreen;
+    document.body.classList.toggle("bg-blurred", isQuiz);
+    document.body.classList.toggle("quiz-mode", isQuiz);
 
-    if (questions.length === 0) {
-      startBtn.disabled = true;
-      startBtn.textContent = "No questions added yet";
+    if (activeScreen === screenToShow && !screenToShow.classList.contains("hidden")) {
+      return;
+    }
+
+    const token = ++screenTransitionToken;
+    const prevScreen = activeScreen;
+    activeScreen = screenToShow;
+
+    const revealNext = () => {
+      if (token !== screenTransitionToken) return;
+      allScreens.forEach((screen) => {
+        if (screen !== screenToShow) {
+          screen.classList.add("hidden");
+          screen.classList.remove("screen-visible", "screen-entering", "screen-leaving");
+        }
+      });
+
+      screenToShow.classList.remove("hidden", "screen-leaving", "screen-visible");
+      screenToShow.classList.add("screen-entering");
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          if (token !== screenTransitionToken) return;
+          screenToShow.classList.remove("screen-entering");
+          screenToShow.classList.add("screen-visible");
+        });
+      });
+    };
+
+    if (prevScreen && !prevScreen.classList.contains("hidden")) {
+      prevScreen.classList.remove("screen-visible", "screen-entering");
+      prevScreen.classList.add("screen-leaving");
+      setTimeout(revealNext, 220);
+    } else {
+      revealNext();
     }
   }
 
-  function showScreen(screenToShow) {
-    const isQuiz = screenToShow === quizScreen;
-    [startScreen, quizScreen, resultScreen].forEach((screen) => {
-      screen.classList.toggle("hidden", screen !== screenToShow);
-    });
-    document.body.classList.toggle("bg-blurred", isQuiz);
-    document.body.classList.toggle("quiz-mode", isQuiz);
+  // Status banner helper
+  function setMpStatus(el, message, kind = "info") {
+    if (!message) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.textContent = message;
+    el.className = `mp-status ${kind}`;
   }
 
-  function startQuiz() {
+  function setMpButtonsBusy(busy) {
+    joinRoomBtn.disabled = busy;
+    createRoomBtn.disabled = busy;
+  }
+
+  // Render lobby & live players list
+  function renderPlayers(players) {
+    latestPlayers = Array.isArray(players) ? players : [];
+    const myId = mp?.getState().playerId;
+
+    // Lobby list
+    lobbyPlayerCountEl.textContent = String(latestPlayers.length);
+    lobbyPlayersListEl.innerHTML = "";
+    latestPlayers.forEach((player) => {
+      const li = document.createElement("li");
+      li.className = "player-row";
+
+      const nameSpan = document.createElement("span");
+      const crown = player.isHost ? "👑 " : "⛄ ";
+      const youTag = player.id === myId ? " (You)" : "";
+      nameSpan.textContent = `${crown}${player.name}${youTag}`;
+
+      const badge = document.createElement("span");
+      badge.className = "player-tag";
+      badge.textContent = player.isHost ? "Host" : "Ready";
+
+      li.appendChild(nameSpan);
+      li.appendChild(badge);
+      lobbyPlayersListEl.appendChild(li);
+    });
+
+    // Live quiz bar
+    if (isMultiplayer) {
+      mpLiveBarEl.classList.remove("hidden");
+      mpLiveBarEl.innerHTML = "";
+      latestPlayers.forEach((player) => {
+        const chip = document.createElement("span");
+        chip.className = `mp-player-chip${player.answered ? " answered" : ""}`;
+        const icon = player.isHost ? "👑" : "⛄";
+        const statusIcon = player.answered ? "✅" : "⏳";
+        chip.textContent = `${icon} ${player.name}: ${player.score} ${statusIcon}`;
+        mpLiveBarEl.appendChild(chip);
+      });
+
+      // Update host hint with answered count when waiting
+      const mpState = mp.getState();
+      if (mpState.isHost && answered && !quizScreen.classList.contains("hidden")) {
+        const answeredCount = latestPlayers.filter((p) => p.answered).length;
+        keyboardHintEl.textContent = `👥 ${answeredCount}/${latestPlayers.length} answered • Press Enter for next`;
+      }
+    } else {
+      mpLiveBarEl.classList.add("hidden");
+    }
+
+    // Update leaderboard if currently on results screen
+    if (isMultiplayer && activeScreen === resultScreen) {
+      renderLeaderboard(latestPlayers);
+    }
+  }
+
+  function renderLeaderboard(players) {
+    const sorted = [...players].sort((a, b) => b.score - a.score);
+    const myId = mp?.getState().playerId;
+    const medals = ["🥇", "🥈", "🥉"];
+
+    mpLeaderboardList.innerHTML = "";
+    sorted.forEach((player, idx) => {
+      const li = document.createElement("li");
+      li.className = `leaderboard-row${player.id === myId ? " is-me" : ""}`;
+      li.style.animationDelay = `${idx * 60}ms`;
+
+      const left = document.createElement("span");
+      const rank = medals[idx] || `#${idx + 1}`;
+      const youTag = player.id === myId ? " (You)" : "";
+      left.textContent = `${rank} ${player.name}${youTag}`;
+
+      const right = document.createElement("strong");
+      right.textContent = `⭐ ${player.score} / ${questions.length}`;
+
+      li.appendChild(left);
+      li.appendChild(right);
+      mpLeaderboardList.appendChild(li);
+    });
+  }
+
+  // Solo quiz start
+  function startSoloQuiz() {
     if (questions.length === 0) return;
+    isMultiplayer = false;
+    mp?.leaveRoom();
+    mpLiveBarEl.classList.add("hidden");
     currentIndex = 0;
     score = 0;
     answered = false;
     userAnswers = [];
     showScreen(quizScreen);
-    renderQuestion();
+    renderQuestion(false);
   }
 
-  function renderQuestion() {
-    const current = questions[currentIndex];
+  // Multiplayer question sync
+  function openMultiplayerQuestion(index, animateSwap) {
+    if (index === 0) {
+      score = 0;
+      userAnswers = [];
+    }
+    currentIndex = index;
     answered = false;
+    if (activeScreen !== quizScreen) {
+      showScreen(quizScreen);
+      renderQuestion(false);
+    } else {
+      renderQuestion(animateSwap);
+    }
+  }
 
-    questionCounterEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
-    scoreCounterEl.textContent = `⭐ Score: ${score}`;
-    progressFillEl.style.width = `${(currentIndex / questions.length) * 100}%`;
-    questionTextEl.textContent = current.question;
+  function renderQuestion(withFadeOut = false) {
+    if (questionTransitionTimer) {
+      clearTimeout(questionTransitionTimer);
+      questionTransitionTimer = null;
+    }
 
-    feedbackBoxEl.className = "feedback-box hidden";
-    nextBtn.classList.add("hidden");
-    keyboardHintEl.textContent = `💡 Tip: Press 1–${current.options.length} to answer`;
+    const mountQuestion = () => {
+      const current = questions[currentIndex];
+      if (!current) return;
+      answered = false;
 
-    optionsListEl.innerHTML = "";
-    current.options.forEach((optionText, index) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "option-btn";
-      btn.dataset.index = String(index);
+      questionCounterEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
+      scoreCounterEl.textContent = `⭐ Score: ${score}`;
+      progressFillEl.style.width = `${(currentIndex / questions.length) * 100}%`;
+      questionTextEl.textContent = current.question;
 
-      const bannerImg = document.createElement("img");
-      bannerImg.className = "answer-banner-img";
-      bannerImg.src = "Assets/answerbanner.png";
-      bannerImg.alt = "";
-      bannerImg.setAttribute("aria-hidden", "true");
+      feedbackBoxEl.className = "feedback-box hidden";
+      nextBtn.classList.add("hidden");
+      keyboardHintEl.textContent = `💡 Tip: Press 1–${current.options.length} to answer`;
 
-      const letterSlot = document.createElement("span");
-      letterSlot.className = "option-letter-slot";
+      optionsListEl.innerHTML = "";
+      current.options.forEach((optionText, index) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "option-btn";
+        btn.dataset.index = String(index);
+        btn.style.setProperty("--stagger", String(index));
 
-      const letterKey = optionLetters[index];
-      if (letterKey) {
-        const letterImg = document.createElement("img");
-        letterImg.className = "option-letter-img";
-        letterImg.src = `Assets/${letterKey}.png`;
-        letterImg.alt = letterKey.toUpperCase();
-        letterSlot.appendChild(letterImg);
-      } else {
-        letterSlot.textContent = String(index + 1);
-      }
+        const bannerImg = document.createElement("img");
+        bannerImg.className = "answer-banner-img";
+        bannerImg.src = "Assets/answerbanner.png";
+        bannerImg.alt = "";
+        bannerImg.setAttribute("aria-hidden", "true");
 
-      const label = document.createElement("span");
-      label.className = "option-label";
-      label.textContent = optionText;
+        const letterSlot = document.createElement("span");
+        letterSlot.className = "option-letter-slot";
 
-      btn.appendChild(bannerImg);
-      btn.appendChild(letterSlot);
-      btn.appendChild(label);
-      btn.addEventListener("click", () => selectAnswer(index));
-      optionsListEl.appendChild(btn);
-    });
+        const letterKey = optionLetters[index];
+        if (letterKey) {
+          const letterImg = document.createElement("img");
+          letterImg.className = "option-letter-img";
+          letterImg.src = `Assets/${letterKey}.png`;
+          letterImg.alt = letterKey.toUpperCase();
+          letterSlot.appendChild(letterImg);
+        } else {
+          letterSlot.textContent = String(index + 1);
+        }
+
+        const label = document.createElement("span");
+        label.className = "option-label";
+        label.textContent = optionText;
+
+        btn.appendChild(bannerImg);
+        btn.appendChild(letterSlot);
+        btn.appendChild(label);
+        btn.addEventListener("click", () => selectAnswer(index));
+        optionsListEl.appendChild(btn);
+      });
+
+      // Trigger banner fade-in animation cleanly
+      questionStageEl.classList.remove("is-fading-out", "is-entering");
+      void questionStageEl.offsetWidth;
+      questionStageEl.classList.add("is-entering");
+    };
+
+    if (withFadeOut) {
+      questionStageEl.classList.remove("is-entering");
+      questionStageEl.classList.add("is-fading-out");
+      questionTransitionTimer = setTimeout(mountQuestion, 220);
+    } else {
+      mountQuestion();
+    }
   }
 
   function selectAnswer(selectedIndex) {
@@ -198,17 +390,47 @@
     feedbackExplanationEl.textContent =
       current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
 
-    nextBtn.textContent =
-      currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
-    nextBtn.classList.remove("hidden");
-    keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
+    if (isMultiplayer) {
+      const mpState = mp.getState();
+      if (mpState.isHost) {
+        mp.hostRecordLocalAnswer(currentIndex, isCorrect);
+        nextBtn.textContent =
+          currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+        nextBtn.classList.remove("hidden");
+        const answeredCount = latestPlayers.filter((p) => p.answered).length;
+        keyboardHintEl.textContent = `👥 ${answeredCount}/${latestPlayers.length} answered • Press Enter for next`;
+      } else {
+        mp.sendAnswer(currentIndex, selectedIndex, isCorrect);
+        nextBtn.classList.add("hidden");
+        keyboardHintEl.textContent = "⏳ Waiting for host to continue...";
+      }
+    } else {
+      nextBtn.textContent =
+        currentIndex === questions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+      nextBtn.classList.remove("hidden");
+      keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
+    }
   }
 
   function nextQuestion() {
     if (!answered) return;
-    currentIndex += 1;
+    const nextIdx = currentIndex + 1;
+
+    if (isMultiplayer) {
+      if (!mp.getState().isHost) return;
+      if (nextIdx < questions.length) {
+        mp.hostNextQuestion(nextIdx);
+        openMultiplayerQuestion(nextIdx, true);
+      } else {
+        mp.hostShowResults();
+        showResults();
+      }
+      return;
+    }
+
+    currentIndex = nextIdx;
     if (currentIndex < questions.length) {
-      renderQuestion();
+      renderQuestion(true);
     } else {
       showResults();
     }
@@ -224,15 +446,31 @@
   function showResults() {
     showScreen(resultScreen);
 
-    const percent = Math.round((score / questions.length) * 100);
+    const total = questions.length || 1;
+    const percent = Math.round((score / total) * 100);
     resultPercentageEl.textContent = `${percent}%`;
     resultFractionEl.textContent = `${score} / ${questions.length}`;
     resultMessageEl.textContent = getResultMessage(percent);
+
+    if (isMultiplayer) {
+      mpLeaderboardSection.classList.remove("hidden");
+      renderLeaderboard(latestPlayers);
+      const isHost = mp.getState().isHost;
+      restartBtn.classList.toggle("hidden", !isHost);
+      restartBtn.textContent = "🔄 Play Again (Room)";
+      homeBtn.textContent = "🚪 Leave Room";
+    } else {
+      mpLeaderboardSection.classList.add("hidden");
+      restartBtn.classList.remove("hidden");
+      restartBtn.textContent = "🔄 Play Again";
+      homeBtn.textContent = "🏠 Back to Start";
+    }
 
     reviewListEl.innerHTML = "";
     userAnswers.forEach((entry, idx) => {
       const item = document.createElement("div");
       item.className = `review-item ${entry.isCorrect ? "correct" : "wrong"}`;
+      item.style.animationDelay = `${idx * 55}ms`;
 
       const qEl = document.createElement("p");
       qEl.className = "review-question";
@@ -250,14 +488,218 @@
     });
   }
 
+  // Multiplayer room setup helpers
+  function savePlayerName(name) {
+    try {
+      localStorage.setItem(NAME_STORAGE_KEY, name);
+    } catch {
+      // Ignore storage errors.
+    }
+  }
+
+  function enterLobby(roomCode, isHost, players) {
+    isMultiplayer = true;
+    lobbyRoomCodeEl.textContent = roomCode;
+    lobbyRoleBadgeEl.textContent = isHost ? "👑 Host" : "⛄ Player";
+    hostStartBtn.classList.toggle("hidden", !isHost);
+    guestWaitMsgEl.classList.toggle("hidden", isHost);
+    setMpStatus(
+      lobbyStatusEl,
+      isHost
+        ? "🟢 Room is live! Share the code so others can join."
+        : `🟢 Joined room ${roomCode} via WebRTC!`,
+      "ok"
+    );
+    renderPlayers(players);
+    showScreen(lobbyScreen);
+  }
+
+  function handleCreateRoom() {
+    const name = playerNameInput.value.trim();
+    if (!name) {
+      setMpStatus(mpStatusEl, "Please enter your name first.", "error");
+      playerNameInput.focus();
+      return;
+    }
+    savePlayerName(name);
+    setMpButtonsBusy(true);
+
+    mp.createRoom(name, {
+      onStatus: (msg, kind) => setMpStatus(mpStatusEl, msg, kind),
+      onError: (msg) => {
+        setMpButtonsBusy(false);
+        setMpStatus(mpStatusEl, msg, "error");
+      },
+      onRoomCreated: (code, players) => {
+        setMpButtonsBusy(false);
+        setMpStatus(mpStatusEl, "");
+        enterLobby(code, true, players);
+      },
+      onPlayersUpdated: (players) => renderPlayers(players)
+    });
+  }
+
+  function handleJoinRoom() {
+    const name = playerNameInput.value.trim();
+    const code = roomCodeInput.value.trim();
+    if (!name) {
+      setMpStatus(mpStatusEl, "Please enter your name first.", "error");
+      playerNameInput.focus();
+      return;
+    }
+    if (!code) {
+      setMpStatus(mpStatusEl, "Please enter a room code to join.", "error");
+      roomCodeInput.focus();
+      return;
+    }
+    savePlayerName(name);
+    setMpButtonsBusy(true);
+
+    mp.joinRoom(name, code, {
+      onStatus: (msg, kind) => setMpStatus(mpStatusEl, msg, kind),
+      onError: (msg) => {
+        setMpButtonsBusy(false);
+        setMpStatus(mpStatusEl, msg, "error");
+      },
+      onJoined: (roomCode, players, phase, qIndex) => {
+        setMpButtonsBusy(false);
+        setMpStatus(mpStatusEl, "");
+        isMultiplayer = true;
+        renderPlayers(players);
+        if (phase === "playing") {
+          openMultiplayerQuestion(qIndex, false);
+        } else if (phase === "results") {
+          showResults();
+        } else {
+          enterLobby(roomCode, false, players);
+        }
+      },
+      onPlayersUpdated: (players) => renderPlayers(players),
+      onQuestion: (index) => openMultiplayerQuestion(index, activeScreen === quizScreen),
+      onResults: (players) => {
+        renderPlayers(players);
+        showResults();
+      },
+      onReturnToLobby: (players) => {
+        enterLobby(mp.getState().roomCode, false, players);
+      },
+      onHostDisconnected: () => {
+        isMultiplayer = false;
+        mpLiveBarEl.classList.add("hidden");
+        mpPanel.classList.remove("hidden");
+        setMpStatus(mpStatusEl, "The host closed the room.", "error");
+        showScreen(startScreen);
+      }
+    });
+  }
+
+  function handleLeaveRoom() {
+    mp?.leaveRoom();
+    isMultiplayer = false;
+    latestPlayers = [];
+    mpLiveBarEl.classList.add("hidden");
+    setMpButtonsBusy(false);
+    setMpStatus(mpStatusEl, "");
+    showScreen(startScreen);
+  }
+
+  function init() {
+    initTheme();
+    document.title = data.title || "Winter Quiz";
+    quizBadgeEl.textContent = data.badge || "❄️ Winter Quiz";
+    quizTitleEl.textContent = data.title || "Winter Quiz";
+    quizDescriptionEl.textContent = data.description || "";
+    metaQuestionCountEl.textContent = String(questions.length);
+
+    try {
+      const savedName = localStorage.getItem(NAME_STORAGE_KEY);
+      if (savedName) playerNameInput.value = savedName;
+    } catch {
+      // Ignore storage errors.
+    }
+
+    // Auto-fill room code if shared via ?room=CODE
+    const params = new URLSearchParams(window.location.search);
+    const sharedRoom = params.get("room");
+    if (sharedRoom) {
+      roomCodeInput.value = sharedRoom.toUpperCase();
+      mpPanel.classList.remove("hidden");
+    }
+
+    if (questions.length === 0) {
+      startBtn.disabled = true;
+      startBtn.textContent = "No questions added yet";
+    }
+  }
+
   // Event listeners
-  startBtn.addEventListener("click", startQuiz);
+  startBtn.addEventListener("click", startSoloQuiz);
+
+  openMpBtn.addEventListener("click", () => {
+    const isHidden = mpPanel.classList.toggle("hidden");
+    if (!isHidden) {
+      setMpStatus(mpStatusEl, "");
+      if (!playerNameInput.value.trim()) {
+        playerNameInput.focus();
+      } else {
+        roomCodeInput.focus();
+      }
+    }
+  });
+
+  createRoomBtn.addEventListener("click", handleCreateRoom);
+  joinRoomBtn.addEventListener("click", handleJoinRoom);
+
+  roomCodeInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      handleJoinRoom();
+    }
+  });
+
+  copyCodeBtn.addEventListener("click", async () => {
+    const code = lobbyRoomCodeEl.textContent.trim();
+    if (!code || code === "-----") return;
+    try {
+      await navigator.clipboard.writeText(code);
+      copyCodeBtn.textContent = "✅ Copied!";
+      setTimeout(() => {
+        copyCodeBtn.textContent = "📋 Copy";
+      }, 1800);
+    } catch {
+      copyCodeBtn.textContent = code;
+    }
+  });
+
+  hostStartBtn.addEventListener("click", () => {
+    if (!mp.getState().isHost) return;
+    mp.hostStartQuiz();
+    openMultiplayerQuestion(0, false);
+  });
+
+  leaveRoomBtn.addEventListener("click", handleLeaveRoom);
   nextBtn.addEventListener("click", nextQuestion);
-  restartBtn.addEventListener("click", startQuiz);
-  homeBtn.addEventListener("click", () => showScreen(startScreen));
+
+  restartBtn.addEventListener("click", () => {
+    if (isMultiplayer) {
+      if (!mp.getState().isHost) return;
+      mp.hostStartQuiz();
+      openMultiplayerQuestion(0, false);
+    } else {
+      startSoloQuiz();
+    }
+  });
+
+  homeBtn.addEventListener("click", () => {
+    if (isMultiplayer) {
+      handleLeaveRoom();
+    } else {
+      showScreen(startScreen);
+    }
+  });
 
   document.addEventListener("keydown", (event) => {
-    if (quizScreen.classList.contains("hidden")) return;
+    if (activeScreen !== quizScreen || quizScreen.classList.contains("hidden")) return;
 
     if (!answered) {
       const num = Number(event.key);
@@ -266,8 +708,10 @@
         selectAnswer(num - 1);
       }
     } else if (event.key === "Enter") {
-      event.preventDefault();
-      nextQuestion();
+      if (!isMultiplayer || mp.getState().isHost) {
+        event.preventDefault();
+        nextQuestion();
+      }
     }
   });
 

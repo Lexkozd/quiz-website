@@ -1,7 +1,7 @@
 (() => {
   const data = window.QUIZ_DATA;
   const questions = Array.isArray(data?.questions) ? data.questions : [];
-  const optionLetters = ["A", "B", "C", "D", "E", "F"];
+  const optionLetters = ["a", "b", "c", "d"];
 
   // DOM elements
   const startScreen = document.getElementById("start-screen");
@@ -53,10 +53,12 @@
   }
 
   function showScreen(screenToShow) {
+    const isQuiz = screenToShow === quizScreen;
     [startScreen, quizScreen, resultScreen].forEach((screen) => {
       screen.classList.toggle("hidden", screen !== screenToShow);
     });
-    document.body.classList.toggle("bg-blurred", screenToShow === quizScreen);
+    document.body.classList.toggle("bg-blurred", isQuiz);
+    document.body.classList.toggle("quiz-mode", isQuiz);
   }
 
   function startQuiz() {
@@ -89,14 +91,32 @@
       btn.className = "option-btn";
       btn.dataset.index = String(index);
 
-      const keyBadge = document.createElement("span");
-      keyBadge.className = "option-key";
-      keyBadge.textContent = optionLetters[index] || String(index + 1);
+      const bannerImg = document.createElement("img");
+      bannerImg.className = "answer-banner-img";
+      bannerImg.src = "Assets/answerbanner.png";
+      bannerImg.alt = "";
+      bannerImg.setAttribute("aria-hidden", "true");
+
+      const letterSlot = document.createElement("span");
+      letterSlot.className = "option-letter-slot";
+
+      const letterKey = optionLetters[index];
+      if (letterKey) {
+        const letterImg = document.createElement("img");
+        letterImg.className = "option-letter-img";
+        letterImg.src = `Assets/${letterKey}.png`;
+        letterImg.alt = letterKey.toUpperCase();
+        letterSlot.appendChild(letterImg);
+      } else {
+        letterSlot.textContent = String(index + 1);
+      }
 
       const label = document.createElement("span");
+      label.className = "option-label";
       label.textContent = optionText;
 
-      btn.appendChild(keyBadge);
+      btn.appendChild(bannerImg);
+      btn.appendChild(letterSlot);
       btn.appendChild(label);
       btn.addEventListener("click", () => selectAnswer(index));
       optionsListEl.appendChild(btn);
@@ -130,6 +150,8 @@
         btn.classList.add("correct");
       } else if (idx === selectedIndex && !isCorrect) {
         btn.classList.add("wrong");
+      } else {
+        btn.classList.add("dimmed");
       }
     });
 

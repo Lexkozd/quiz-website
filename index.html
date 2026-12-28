@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=9" />
+  <link rel="stylesheet" href="styles.css?v=10" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -65,79 +65,88 @@
 
   <main class="app">
     <!-- Start / Main Menu Screen -->
-    <section id="start-screen" class="screen start-layout screen-visible">
-      <div class="quiz-card start-card">
-        <h1 id="quiz-title" class="start-title">Winter Quiz</h1>
+    <section id="start-screen" class="screen quiz-card start-card screen-visible">
+      <h1 id="quiz-title" class="start-title">Winter Quiz</h1>
 
-        <div class="mode-actions">
-          <button id="start-btn" class="btn btn-primary btn-lg" type="button">
-            ⛄ Solo
-          </button>
-          <button id="open-mp-btn" class="btn btn-secondary btn-lg" type="button">
-            🌐 Multiplayer
-          </button>
-        </div>
-
-        <!-- Simple WebRTC Join / Create Panel -->
-        <div id="mp-panel" class="mp-panel hidden">
-          <div class="mp-divider">
-            <span>Play Together</span>
-          </div>
-
-          <div class="field-group">
-            <label class="field-label" for="player-name-input">👤 Your Name</label>
-            <input
-              id="player-name-input"
-              class="text-input"
-              type="text"
-              maxlength="20"
-              placeholder="e.g. Frosty"
-              autocomplete="nickname"
-            />
-          </div>
-
-          <div class="mp-join-row">
-            <div class="field-group">
-              <label class="field-label" for="room-code-input">🔑 Room Code</label>
-              <input
-                id="room-code-input"
-                class="text-input code-input"
-                type="text"
-                maxlength="8"
-                placeholder="e.g. K7M4P"
-                autocomplete="off"
-              />
-            </div>
-            <button id="join-room-btn" class="btn btn-primary" type="button">
-              🚪 Join Room
-            </button>
-          </div>
-
-          <div class="mp-or">or start your own room</div>
-
-          <button id="create-room-btn" class="btn btn-secondary" type="button">
-            ✨ Create New Room
-          </button>
-
-          <p id="mp-status" class="mp-status hidden" role="status"></p>
-        </div>
+      <div class="mode-actions" role="tablist" aria-label="Game mode">
+        <button id="open-solo-btn" class="btn btn-primary btn-lg" type="button" aria-expanded="false">
+          ⛄ Solo
+        </button>
+        <button id="open-mp-btn" class="btn btn-secondary btn-lg" type="button" aria-expanded="false">
+          🌐 Multiplayer
+        </button>
       </div>
 
-      <!-- Questions Count Square Box on the Right -->
-      <label class="questions-side-box" for="question-count-input" title="Click to choose how many questions to play">
-        <span class="questions-box-label">📝 Questions</span>
-        <input
-          id="question-count-input"
-          class="questions-count-input"
-          type="number"
-          inputmode="numeric"
-          min="1"
-          max="5"
-          value="5"
-          aria-label="Number of questions"
-        />
-        <span id="question-count-max" class="questions-box-hint">Max: 5</span>
-      </label>
+      <!-- Solo Tab Panel -->
+      <div id="solo-panel" class="mode-panel hidden">
+        <div class="mp-divider">
+          <span>Solo</span>
+        </div>
+
+        <div class="question-setting-row">
+          <label class="field-label" for="solo-question-count">
+            📝 Number of Questions <span id="solo-question-max" class="max-hint">(Max: 5)</span>
+          </label>
+          <input
+            id="solo-question-count"
+            class="questions-count-input"
+            type="number"
+            inputmode="numeric"
+            min="1"
+            max="5"
+            value="5"
+            aria-label="Number of questions for solo quiz"
+          />
+        </div>
+
+        <button id="start-btn" class="btn btn-primary btn-lg" type="button">
+          ⛄ Start Quiz
+        </button>
+      </div>
+
+      <!-- Multiplayer Tab Panel -->
+      <div id="mp-panel" class="mode-panel hidden">
+        <div class="mp-divider">
+          <span>Play Together</span>
+        </div>
+
+        <div class="field-group">
+          <label class="field-label" for="player-name-input">👤 Your Name</label>
+          <input
+            id="player-name-input"
+            class="text-input"
+            type="text"
+            maxlength="20"
+            placeholder="e.g. Frosty"
+            autocomplete="nickname"
+          />
+        </div>
+
+        <div class="mp-join-row">
+          <div class="field-group">
+            <label class="field-label" for="room-code-input">🔑 Room Code</label>
+            <input
+              id="room-code-input"
+              class="text-input code-input"
+              type="text"
+              maxlength="8"
+              placeholder="e.g. K7M4P"
+              autocomplete="off"
+            />
+          </div>
+          <button id="join-room-btn" class="btn btn-primary" type="button">
+            🚪 Join Room
+          </button>
+        </div>
+
+        <div class="mp-or">or start your own room</div>
+
+        <button id="create-room-btn" class="btn btn-secondary" type="button">
+          ✨ Create New Room
+        </button>
+
+        <p id="mp-status" class="mp-status hidden" role="status"></p>
+      </div>
     </section>
 
     <!-- Multiplayer Lobby Screen -->
@@ -155,6 +164,24 @@
             📋 Copy
           </button>
         </div>
+      </div>
+
+      <!-- Host-Editable Question Count -->
+      <div class="question-setting-row">
+        <label class="field-label" for="lobby-question-count">
+          📝 Questions <span id="lobby-question-max" class="max-hint">(Max: 5)</span>
+        </label>
+        <input
+          id="lobby-question-count"
+          class="questions-count-input hidden"
+          type="number"
+          inputmode="numeric"
+          min="1"
+          max="5"
+          value="5"
+          aria-label="Number of questions for room"
+        />
+        <strong id="lobby-question-display" class="question-count-badge hidden">5</strong>
       </div>
 
       <p id="lobby-status" class="mp-status info">Waiting for players to join...</p>
@@ -258,7 +285,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=3"></script>
-  <script src="multiplayer.js?v=2"></script>
-  <script src="app.js?v=7"></script>
+  <script src="multiplayer.js?v=3"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

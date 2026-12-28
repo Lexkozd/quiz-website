@@ -13,10 +13,12 @@
 
   // Start screen elements
   const quizTitleEl = document.getElementById("quiz-title");
-  const questionCountInput = document.getElementById("question-count-input");
-  const questionCountMaxEl = document.getElementById("question-count-max");
-  const startBtn = document.getElementById("start-btn");
+  const openSoloBtn = document.getElementById("open-solo-btn");
   const openMpBtn = document.getElementById("open-mp-btn");
+  const soloPanel = document.getElementById("solo-panel");
+  const soloQuestionCountInput = document.getElementById("solo-question-count");
+  const soloQuestionMaxEl = document.getElementById("solo-question-max");
+  const startBtn = document.getElementById("start-btn");
   const mpPanel = document.getElementById("mp-panel");
   const playerNameInput = document.getElementById("player-name-input");
   const roomCodeInput = document.getElementById("room-code-input");
@@ -28,6 +30,9 @@
   const lobbyRoleBadgeEl = document.getElementById("lobby-role-badge");
   const lobbyRoomCodeEl = document.getElementById("lobby-room-code");
   const copyCodeBtn = document.getElementById("copy-code-btn");
+  const lobbyQuestionCountInput = document.getElementById("lobby-question-count");
+  const lobbyQuestionMaxEl = document.getElementById("lobby-question-max");
+  const lobbyQuestionDisplayEl = document.getElementById("lobby-question-display");
   const lobbyStatusEl = document.getElementById("lobby-status");
   const lobbyPlayerCountEl = document.getElementById("lobby-player-count");
   const lobbyPlayersListEl = document.getElementById("lobby-players-list");
@@ -76,19 +81,36 @@
   let isMultiplayer = false;
   let latestPlayers = [];
 
-  function getSelectedQuestionCount() {
+  function clampQuestionInput(inputEl) {
     if (questions.length === 0) return 0;
-    const raw = parseInt(questionCountInput.value, 10);
+    const raw = parseInt(inputEl.value, 10);
     const clamped = Number.isNaN(raw)
       ? questions.length
       : Math.max(1, Math.min(questions.length, raw));
-    questionCountInput.value = String(clamped);
+    inputEl.value = String(clamped);
     return clamped;
   }
 
   function applyQuestionCount(count) {
     const safeCount = Math.max(1, Math.min(questions.length, Number(count) || questions.length));
     activeQuestions = questions.slice(0, safeCount);
+    return safeCount;
+  }
+
+  function setActiveMenuTab(tab) {
+    const showSolo = tab === "solo";
+    const showMp = tab === "multiplayer";
+
+    soloPanel.classList.toggle("hidden", !showSolo);
+    mpPanel.classList.toggle("hidden", !showMp);
+
+    openSoloBtn.classList.toggle("btn-primary", !showMp);
+    openSoloBtn.classList.toggle("btn-secondary", showMp);
+    openSoloBtn.setAttribute("aria-expanded", String(showSolo));
+
+    openMpBtn.classList.toggle("btn-primary", showMp);
+    openMpBtn.classList.toggle("btn-secondary", !showMp);
+    openMpBtn.setAttribute("aria-expanded", String(showMp));
   }
 
   // Theme handling
@@ -270,7 +292,7 @@
     isMultiplayer = false;
     mp?.leaveRoom();
     mpLiveBarEl.classList.add("hidden");
-    applyQuestionCount(getSelectedQuestionCount());
+    applyQuestionCount(clampQuestionInput(soloQuestionCountInput));
     currentIndex = 0;
     score = 0;
     answered = false;
@@ -516,12 +538,19 @@
     }
   }
 
-  function enterLobby(roomCode, isHost, players) {
+  function enterLobby(roomCode, isHost, players, totalCount) {
     isMultiplayer = true;
+    const count = applyQuestionCount(totalCount || questions.length);
     lobbyRoomCodeEl.textContent = roomCode;
     lobbyRoleBadgeEl.textContent = isHost ? "👑 Host" : "⛄ Player";
     hostStartBtn.classList.toggle("hidden", !isHost);
     guestWaitMsgEl.classList.toggle("hidden", isHost);
+
+    lobbyQuestionCountInput.classList.toggle("hidden", !isHost);
+    lobbyQuestionDisplayEl.classList.toggle("hidden", isHost);
+    lobbyQuestionCountInput.value = String(count);
+    lobbyQuestionDisplayEl.textContent = String(count);
+
     setMpStatus(
       lobbyStatusEl,
       isHost
@@ -543,19 +572,24 @@
     savePlayerName(name);
     setMpButtonsBusy(true);
 
-    mp.createRoom(name, {
-      onStatus: (msg, kind) => setMpStatus(mpStatusEl, msg, kind),
-      onError: (msg) => {
-        setMpButtonsBusy(false);
-        setMpStatus(mpStatusEl, msg, "error");
+    const initialCount = questions.length;
+    mp.createRoom(
+      name,
+      {
+        onStatus: (msg, kind) => setMpStatus(mpStatusEl, msg, kind),
+        onError: (msg) => {
+          setMpButtonsBusy(false);
+          setMpStatus(mpStatusEl, msg, "error");
+        },
+        onRoomCreated: (code, players) => {
+          setMpButtonsBusy(false);
+          setMpStatus(mpStatusEl, "");
+          enterLobby(code, true, players, initialCount);
+        },
+        onPlayersUpdated: (players) => renderPlayers(players)
       },
-      onRoomCreated: (code, players) => {
-        setMpButtonsBusy(false);
-        setMpStatus(mpStatusEl, "");
-        enterLobby(code, true, players);
-      },
-      onPlayersUpdated: (players) => renderPlayers(players)
-    });
+      initialCount
+    );
   }
 
   function handleJoinRoom() {
@@ -584,17 +618,21 @@
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
         isMultiplayer = true;
-        if (totalCount) applyQuestionCount(totalCount);
+        const count = applyQuestionCount(totalCount || questions.length);
         renderPlayers(players);
         if (phase === "playing") {
-          openMultiplayerQuestion(qIndex, false, totalCount);
+          openMultiplayerQuestion(qIndex, false, count);
         } else if (phase === "results") {
           showResults();
         } else {
-          enterLobby(roomCode, false, players);
+          enterLobby(roomCode, false, players, count);
         }
       },
       onPlayersUpdated: (players) => renderPlayers(players),
+      onSettingsUpdated: (totalCount) => {
+        const count = applyQuestionCount(totalCount);
+        lobbyQuestionDisplayEl.textContent = String(count);
+      },
       onQuestion: (index, totalCount) =>
         openMultiplayerQuestion(index, activeScreen === quizScreen, totalCount),
       onResults: (players) => {
@@ -602,12 +640,12 @@
         showResults();
       },
       onReturnToLobby: (players) => {
-        enterLobby(mp.getState().roomCode, false, players);
+        enterLobby(mp.getState().roomCode, false, players, activeQuestions.length);
       },
       onHostDisconnected: () => {
         isMultiplayer = false;
         mpLiveBarEl.classList.add("hidden");
-        mpPanel.classList.remove("hidden");
+        setActiveMenuTab("multiplayer");
         setMpStatus(mpStatusEl, "The host closed the room.", "error");
         showScreen(startScreen);
       }
@@ -630,20 +668,33 @@
     quizTitleEl.textContent = data.title || "Winter Quiz";
 
     const maxCount = Math.max(1, questions.length);
-    questionCountInput.min = "1";
-    questionCountInput.max = String(maxCount);
-    questionCountInput.value = String(questions.length);
-    questionCountMaxEl.textContent = `Max: ${questions.length}`;
+    [soloQuestionCountInput, lobbyQuestionCountInput].forEach((input) => {
+      input.min = "1";
+      input.max = String(maxCount);
+      input.value = String(questions.length);
+      input.addEventListener("focus", () => input.select());
+    });
 
-    questionCountInput.addEventListener("change", () => {
-      getSelectedQuestionCount();
+    soloQuestionMaxEl.textContent = `(Max: ${questions.length})`;
+    lobbyQuestionMaxEl.textContent = `(Max: ${questions.length})`;
+    lobbyQuestionDisplayEl.textContent = String(questions.length);
+
+    soloQuestionCountInput.addEventListener("change", () => {
+      clampQuestionInput(soloQuestionCountInput);
     });
-    questionCountInput.addEventListener("blur", () => {
-      getSelectedQuestionCount();
+    soloQuestionCountInput.addEventListener("blur", () => {
+      clampQuestionInput(soloQuestionCountInput);
     });
-    questionCountInput.addEventListener("focus", () => {
-      questionCountInput.select();
-    });
+
+    const syncHostQuestionCount = () => {
+      const count = clampQuestionInput(lobbyQuestionCountInput);
+      applyQuestionCount(count);
+      if (isMultiplayer && mp.getState().isHost) {
+        mp.hostSetTotalQuestions(count);
+      }
+    };
+    lobbyQuestionCountInput.addEventListener("change", syncHostQuestionCount);
+    lobbyQuestionCountInput.addEventListener("blur", syncHostQuestionCount);
 
     try {
       const savedName = localStorage.getItem(NAME_STORAGE_KEY);
@@ -657,7 +708,7 @@
     const sharedRoom = params.get("room");
     if (sharedRoom) {
       roomCodeInput.value = sharedRoom.toUpperCase();
-      mpPanel.classList.remove("hidden");
+      setActiveMenuTab("multiplayer");
     }
 
     if (questions.length === 0) {
@@ -667,11 +718,19 @@
   }
 
   // Event listeners
+  openSoloBtn.addEventListener("click", () => {
+    const isCurrentlyOpen = !soloPanel.classList.contains("hidden");
+    setActiveMenuTab(isCurrentlyOpen ? null : "solo");
+  });
+
   startBtn.addEventListener("click", startSoloQuiz);
 
   openMpBtn.addEventListener("click", () => {
-    const isHidden = mpPanel.classList.toggle("hidden");
-    if (!isHidden) {
+    const isCurrentlyOpen = !mpPanel.classList.contains("hidden");
+    if (isCurrentlyOpen) {
+      setActiveMenuTab(null);
+    } else {
+      setActiveMenuTab("multiplayer");
       setMpStatus(mpStatusEl, "");
       if (!playerNameInput.value.trim()) {
         playerNameInput.focus();
@@ -707,7 +766,7 @@
 
   hostStartBtn.addEventListener("click", () => {
     if (!mp.getState().isHost) return;
-    const count = getSelectedQuestionCount();
+    const count = clampQuestionInput(lobbyQuestionCountInput);
     applyQuestionCount(count);
     mp.hostStartQuiz(count);
     openMultiplayerQuestion(0, false, count);
@@ -719,7 +778,7 @@
   restartBtn.addEventListener("click", () => {
     if (isMultiplayer) {
       if (!mp.getState().isHost) return;
-      const count = getSelectedQuestionCount();
+      const count = clampQuestionInput(lobbyQuestionCountInput);
       applyQuestionCount(count);
       mp.hostStartQuiz(count);
       openMultiplayerQuestion(0, false, count);

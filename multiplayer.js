@@ -124,7 +124,7 @@
     callbacks.onPlayersUpdated?.(list);
   }
 
-  function createRoom(hostName, cbs = {}, attempt = 0) {
+  function createRoom(hostName, cbs = {}, initialTotalQuestions = 0, attempt = 0) {
     if (typeof window.Peer !== "function") {
       cbs.onError?.("WebRTC library failed to load. Please refresh and try again.");
       return;
@@ -143,6 +143,7 @@
     state.playerId = peerId;
     state.playerName = cleanName;
     state.phase = "lobby";
+    state.totalQuestions = Number(initialTotalQuestions) || 0;
 
     callbacks.onStatus?.("Creating room...", "info");
 
@@ -216,7 +217,7 @@
 
     peer.on("error", (err) => {
       if (err?.type === "unavailable-id" && attempt < 3) {
-        createRoom(cleanName, cbs, attempt + 1);
+        createRoom(cleanName, cbs, state.totalQuestions, attempt + 1);
         return;
       }
       callbacks.onError?.(`Connection error: ${err?.message || err?.type || "Unable to create room."}`);
@@ -288,6 +289,11 @@
           );
         } else if (msg.type === "players") {
           callbacks.onPlayersUpdated?.(msg.players || []);
+        } else if (msg.type === "settings") {
+          if (msg.totalQuestions) {
+            state.totalQuestions = Number(msg.totalQuestions);
+            callbacks.onSettingsUpdated?.(state.totalQuestions);
+          }
         } else if (msg.type === "question") {
           state.phase = "playing";
           state.currentQuestionIndex = Number(msg.index) || 0;
@@ -326,6 +332,12 @@
       }
       callbacks.onError?.(`Connection error: ${err?.message || err?.type || "Could not connect."}`);
     });
+  }
+
+  function hostSetTotalQuestions(totalQuestions) {
+    if (!state.isHost) return;
+    state.totalQuestions = Number(totalQuestions) || 0;
+    broadcast({ type: "settings", totalQuestions: state.totalQuestions });
   }
 
   function hostStartQuiz(totalQuestions) {
@@ -411,6 +423,7 @@
   window.QuizMultiplayer = {
     createRoom,
     joinRoom,
+    hostSetTotalQuestions,
     hostStartQuiz,
     hostNextQuestion,
     hostShowResults,

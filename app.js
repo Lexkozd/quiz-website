@@ -1,0 +1,214 @@
+(() => {
+  const data = window.QUIZ_DATA;
+  const questions = Array.isArray(data?.questions) ? data.questions : [];
+  const optionLetters = ["A", "B", "C", "D", "E", "F"];
+
+  // DOM elements
+  const startScreen = document.getElementById("start-screen");
+  const quizScreen = document.getElementById("quiz-screen");
+  const resultScreen = document.getElementById("result-screen");
+
+  const quizBadgeEl = document.getElementById("quiz-badge");
+  const quizTitleEl = document.getElementById("quiz-title");
+  const quizDescriptionEl = document.getElementById("quiz-description");
+  const metaQuestionCountEl = document.getElementById("meta-question-count");
+
+  const startBtn = document.getElementById("start-btn");
+  const nextBtn = document.getElementById("next-btn");
+  const restartBtn = document.getElementById("restart-btn");
+  const homeBtn = document.getElementById("home-btn");
+
+  const questionCounterEl = document.getElementById("question-counter");
+  const scoreCounterEl = document.getElementById("score-counter");
+  const progressFillEl = document.getElementById("progress-fill");
+  const questionTextEl = document.getElementById("question-text");
+  const optionsListEl = document.getElementById("options-list");
+  const feedbackBoxEl = document.getElementById("feedback-box");
+  const feedbackTitleEl = document.getElementById("feedback-title");
+  const feedbackExplanationEl = document.getElementById("feedback-explanation");
+  const keyboardHintEl = document.getElementById("keyboard-hint");
+
+  const resultPercentageEl = document.getElementById("result-percentage");
+  const resultFractionEl = document.getElementById("result-fraction");
+  const resultMessageEl = document.getElementById("result-message");
+  const reviewListEl = document.getElementById("review-list");
+
+  // Quiz state
+  let currentIndex = 0;
+  let score = 0;
+  let answered = false;
+  let userAnswers = [];
+
+  function init() {
+    document.title = data.title || "Simple Quiz";
+    quizBadgeEl.textContent = data.badge || "Quiz";
+    quizTitleEl.textContent = data.title || "Simple Quiz";
+    quizDescriptionEl.textContent = data.description || "";
+    metaQuestionCountEl.textContent = String(questions.length);
+
+    if (questions.length === 0) {
+      startBtn.disabled = true;
+      startBtn.textContent = "No questions added yet";
+    }
+  }
+
+  function showScreen(screenToShow) {
+    [startScreen, quizScreen, resultScreen].forEach((screen) => {
+      screen.classList.toggle("hidden", screen !== screenToShow);
+    });
+  }
+
+  function startQuiz() {
+    if (questions.length === 0) return;
+    currentIndex = 0;
+    score = 0;
+    answered = false;
+    userAnswers = [];
+    showScreen(quizScreen);
+    renderQuestion();
+  }
+
+  function renderQuestion() {
+    const current = questions[currentIndex];
+    answered = false;
+
+    questionCounterEl.textContent = `Question ${currentIndex + 1} of ${questions.length}`;
+    scoreCounterEl.textContent = `Score: ${score}`;
+    progressFillEl.style.width = `${(currentIndex / questions.length) * 100}%`;
+    questionTextEl.textContent = current.question;
+
+    feedbackBoxEl.className = "feedback-box hidden";
+    nextBtn.classList.add("hidden");
+    keyboardHintEl.textContent = `Tip: Press 1–${current.options.length} to answer`;
+
+    optionsListEl.innerHTML = "";
+    current.options.forEach((optionText, index) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "option-btn";
+      btn.dataset.index = String(index);
+
+      const keyBadge = document.createElement("span");
+      keyBadge.className = "option-key";
+      keyBadge.textContent = optionLetters[index] || String(index + 1);
+
+      const label = document.createElement("span");
+      label.textContent = optionText;
+
+      btn.appendChild(keyBadge);
+      btn.appendChild(label);
+      btn.addEventListener("click", () => selectAnswer(index));
+      optionsListEl.appendChild(btn);
+    });
+  }
+
+  function selectAnswer(selectedIndex) {
+    if (answered) return;
+    answered = true;
+
+    const current = questions[currentIndex];
+    const isCorrect = selectedIndex === current.answerIndex;
+    if (isCorrect) {
+      score += 1;
+    }
+
+    userAnswers.push({
+      question: current.question,
+      selectedText: current.options[selectedIndex],
+      correctText: current.options[current.answerIndex],
+      isCorrect
+    });
+
+    scoreCounterEl.textContent = `Score: ${score}`;
+    progressFillEl.style.width = `${((currentIndex + 1) / questions.length) * 100}%`;
+
+    const buttons = optionsListEl.querySelectorAll(".option-btn");
+    buttons.forEach((btn, idx) => {
+      btn.disabled = true;
+      if (idx === current.answerIndex) {
+        btn.classList.add("correct");
+      } else if (idx === selectedIndex && !isCorrect) {
+        btn.classList.add("wrong");
+      }
+    });
+
+    feedbackBoxEl.className = `feedback-box ${isCorrect ? "correct" : "wrong"}`;
+    feedbackTitleEl.textContent = isCorrect ? "Correct!" : "Not quite.";
+    feedbackExplanationEl.textContent =
+      current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
+
+    nextBtn.textContent =
+      currentIndex === questions.length - 1 ? "See Results" : "Next Question";
+    nextBtn.classList.remove("hidden");
+    keyboardHintEl.textContent = "Tip: Press Enter for next";
+  }
+
+  function nextQuestion() {
+    if (!answered) return;
+    currentIndex += 1;
+    if (currentIndex < questions.length) {
+      renderQuestion();
+    } else {
+      showResults();
+    }
+  }
+
+  function getResultMessage(percent) {
+    if (percent === 100) return "Perfect score! You nailed every single question.";
+    if (percent >= 80) return "Great job! You know your stuff.";
+    if (percent >= 60) return "Nice effort! A solid result.";
+    return "Good try! Play again to boost your score.";
+  }
+
+  function showResults() {
+    showScreen(resultScreen);
+
+    const percent = Math.round((score / questions.length) * 100);
+    resultPercentageEl.textContent = `${percent}%`;
+    resultFractionEl.textContent = `${score} / ${questions.length}`;
+    resultMessageEl.textContent = getResultMessage(percent);
+
+    reviewListEl.innerHTML = "";
+    userAnswers.forEach((entry, idx) => {
+      const item = document.createElement("div");
+      item.className = `review-item ${entry.isCorrect ? "correct" : "wrong"}`;
+
+      const qEl = document.createElement("p");
+      qEl.className = "review-question";
+      qEl.textContent = `${idx + 1}. ${entry.question}`;
+
+      const metaEl = document.createElement("p");
+      metaEl.className = "review-meta";
+      metaEl.textContent = entry.isCorrect
+        ? `Your answer: ${entry.selectedText} (Correct)`
+        : `Your answer: ${entry.selectedText} • Correct answer: ${entry.correctText}`;
+
+      item.appendChild(qEl);
+      item.appendChild(metaEl);
+      reviewListEl.appendChild(item);
+    });
+  }
+
+  // Event listeners
+  startBtn.addEventListener("click", startQuiz);
+  nextBtn.addEventListener("click", nextQuestion);
+  restartBtn.addEventListener("click", startQuiz);
+  homeBtn.addEventListener("click", () => showScreen(startScreen));
+
+  document.addEventListener("keydown", (event) => {
+    if (quizScreen.classList.contains("hidden")) return;
+
+    if (!answered) {
+      const num = Number(event.key);
+      const current = questions[currentIndex];
+      if (num >= 1 && num <= current.options.length) {
+        selectAnswer(num - 1);
+      }
+    } else if (event.key === "Enter") {
+      event.preventDefault();
+      nextQuestion();
+    }
+  });
+
+  init();
+})();

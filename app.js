@@ -868,9 +868,11 @@
         renderPlayers(players);
         showResults();
       },
-      onReturnToLobby: (players) => {
+      onReturnToLobby: (players, totalCount) => {
         clearAutoAdvance();
-        enterLobby(mp.getState().roomCode, false, players, activeQuestions.length);
+        score = 0;
+        userAnswers = [];
+        enterLobby(mp.getState().roomCode, false, players, totalCount || activeQuestions.length);
       },
       onHostDisconnected: () => {
         clearAutoAdvance();
@@ -1062,10 +1064,18 @@
   nextBtn.addEventListener("click", nextQuestion);
 
   restartBtn.addEventListener("click", () => {
+    clearAutoAdvance();
     if (isMultiplayer) {
-      startMultiplayerRound();
+      if (!mp.getState().isHost) return;
+      score = 0;
+      userAnswers = [];
+      mp.hostReturnToLobby();
+      const mpState = mp.getState();
+      enterLobby(mpState.roomCode, true, mpState.players, mpState.totalQuestions || activeQuestions.length);
     } else {
-      startSoloQuiz();
+      stopHostMusic();
+      setActiveMenuTab("solo");
+      showScreen(startScreen);
     }
   });
 

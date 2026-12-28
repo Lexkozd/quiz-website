@@ -406,8 +406,10 @@
           callbacks.onResults?.(msg.players || []);
         } else if (msg.type === "lobby") {
           state.phase = "lobby";
+          state.questionOrder = [];
+          if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
           if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onReturnToLobby?.(msg.players || []);
+          callbacks.onReturnToLobby?.(msg.players || [], state.totalQuestions);
         }
       });
 
@@ -498,11 +500,21 @@
   function hostReturnToLobby() {
     if (!state.isHost) return;
     state.phase = "lobby";
+    state.currentQuestionIndex = 0;
+    state.questionOrder = [];
     playersMap.forEach((p) => {
+      p.score = 0;
       p.answered = false;
+      p.lastAnsweredIndex = -1;
+      p.lastSelectedIndex = -1;
+      p.answers = [];
     });
     const list = getPlayersArray();
-    broadcast({ type: "lobby", players: list });
+    broadcast({
+      type: "lobby",
+      players: list,
+      totalQuestions: state.totalQuestions
+    });
     callbacks.onPlayersUpdated?.(list);
   }
 

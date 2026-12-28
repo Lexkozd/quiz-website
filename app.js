@@ -206,11 +206,17 @@
     startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
   }
 
+  const DEFAULT_QUESTION_COUNT = 10;
+
+  function getDefaultQuestionCount() {
+    return Math.min(DEFAULT_QUESTION_COUNT, Math.max(1, questions.length));
+  }
+
   function clampQuestionInput(inputEl) {
     if (questions.length === 0) return 0;
     const raw = parseInt(inputEl.value, 10);
     const clamped = Number.isNaN(raw)
-      ? questions.length
+      ? getDefaultQuestionCount()
       : Math.max(1, Math.min(questions.length, raw));
     inputEl.value = String(clamped);
     return clamped;
@@ -774,7 +780,7 @@
     savePlayerName(name);
     setMpButtonsBusy(true);
 
-    const initialCount = questions.length;
+    const initialCount = getDefaultQuestionCount();
     mp.createRoom(
       name,
       {
@@ -920,16 +926,17 @@
     quizTitleEl.textContent = data.title || "Winter Quiz";
 
     const maxCount = Math.max(1, questions.length);
+    const defaultCount = getDefaultQuestionCount();
     [soloQuestionCountInput, lobbyQuestionCountInput].forEach((input) => {
       input.min = "1";
       input.max = String(maxCount);
-      input.value = String(questions.length);
+      input.value = String(defaultCount);
       input.addEventListener("focus", () => input.select());
     });
 
     soloQuestionMaxEl.textContent = `(Max: ${questions.length})`;
     lobbyQuestionMaxEl.textContent = `(Max: ${questions.length})`;
-    lobbyQuestionDisplayEl.textContent = String(questions.length);
+    lobbyQuestionDisplayEl.textContent = String(defaultCount);
 
     soloQuestionCountInput.addEventListener("change", () => {
       clampQuestionInput(soloQuestionCountInput);

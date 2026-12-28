@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Winter Quiz</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=13" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -20,10 +20,10 @@
   <!-- Top-Left Controls (Exit + Host Music Toggle) -->
   <div class="top-left-controls">
     <button id="exit-btn" class="floating-pill-btn hidden" type="button" aria-label="Exit to main menu">
-      🚪 Exit
+      <span aria-hidden="true">🚪</span><span class="pill-label"> Exit</span>
     </button>
     <button id="music-toggle-btn" class="floating-pill-btn hidden" type="button" aria-label="Toggle music" title="Winter Quiz Music">
-      🔊 Music
+      <span id="music-icon" aria-hidden="true">🔊</span><span id="music-label" class="pill-label"> Music</span>
     </button>
   </div>
 
@@ -312,6 +312,6 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=5"></script>
   <script src="multiplayer.js?v=7"></script>
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>

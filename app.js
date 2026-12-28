@@ -29,6 +29,8 @@
   // Global controls & Exit modal
   const exitBtn = document.getElementById("exit-btn");
   const musicToggleBtn = document.getElementById("music-toggle-btn");
+  const musicIconEl = document.getElementById("music-icon");
+  const musicLabelEl = document.getElementById("music-label");
   const exitModal = document.getElementById("exit-modal");
   const exitModalDescEl = document.getElementById("exit-modal-desc");
   const stayBtn = document.getElementById("stay-btn");
@@ -112,7 +114,8 @@
     const allowed = canPlayMusicOnThisDevice();
     musicToggleBtn.classList.toggle("hidden", !allowed);
     if (!allowed) return;
-    musicToggleBtn.textContent = musicMuted ? "🔇 Muted" : "🔊 Music";
+    musicIconEl.textContent = musicMuted ? "🔇" : "🔊";
+    musicLabelEl.textContent = musicMuted ? " Muted" : " Music";
     musicToggleBtn.setAttribute("aria-pressed", String(!musicMuted));
   }
 
@@ -521,6 +524,7 @@
       scoreCounterEl.textContent = `⭐ Score: ${score}`;
       progressFillEl.style.width = `${(currentIndex / activeQuestions.length) * 100}%`;
       questionTextEl.textContent = current.question;
+      questionTextEl.classList.toggle("is-long-question", current.question.length > 72);
 
       feedbackBoxEl.className = "feedback-box hidden";
       nextBtn.classList.add("hidden");

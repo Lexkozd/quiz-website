@@ -98,18 +98,27 @@ body[data-theme="aurora"] {
 body {
   margin: 0;
   min-height: 100vh;
+  min-height: 100dvh;
   font-family: "Jersey 15", sans-serif;
   font-size: 1.15rem;
   letter-spacing: 0.02em;
   background-color: var(--bg);
   color: var(--text);
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  padding: 76px 16px 24px;
+  justify-content: flex-start;
+  padding: calc(74px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   line-height: 1.4;
   overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
   transition: background-color 0.5s ease, color 0.35s ease;
+}
+
+button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 body.bg-blurred {
@@ -251,8 +260,8 @@ body.bg-blurred .bg-layer {
 /* Top-Left Floating Controls (Exit + Music) */
 .top-left-controls {
   position: fixed;
-  top: 14px;
-  left: 16px;
+  top: calc(14px + env(safe-area-inset-top));
+  left: calc(16px + env(safe-area-inset-left));
   z-index: 20;
   display: inline-flex;
   align-items: center;
@@ -366,8 +375,8 @@ body.bg-blurred .bg-layer {
 /* Theme Icon Switcher */
 .theme-switcher {
   position: fixed;
-  top: 14px;
-  right: 16px;
+  top: calc(14px + env(safe-area-inset-top));
+  right: calc(16px + env(safe-area-inset-right));
   z-index: 20;
   animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -441,7 +450,7 @@ body.bg-blurred .bg-layer {
   z-index: 1;
   width: 100%;
   max-width: 580px;
-  margin: 0 auto;
+  margin: auto;
   transition: max-width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -987,10 +996,16 @@ h1 {
 
 .question-text {
   margin: 0;
-  font-size: clamp(1.15rem, 2.7vw, 2.05rem);
+  font-size: clamp(1.1rem, 2.7vw, 2.05rem);
   font-weight: 400;
   line-height: 1.15;
   color: var(--banner-text);
+  overflow-wrap: break-word;
+}
+
+.question-text.is-long-question {
+  font-size: clamp(0.95rem, 2.25vw, 1.7rem);
+  line-height: 1.1;
 }
 
 /* Answer Banners Grid (Assets/answerbanner.png visible bounds + buffer: 2432x880 inside 2688x1512) */
@@ -1372,10 +1387,19 @@ h1 {
   color: var(--text-muted);
 }
 
+@media (hover: none) {
+  .option-btn:hover:not(:disabled),
+  .btn:hover:not(:disabled),
+  .theme-btn:hover,
+  .floating-pill-btn:hover {
+    transform: none;
+  }
+}
+
 @media (max-width: 720px) {
   .top-left-controls {
-    top: 12px;
-    left: 12px;
+    top: calc(10px + env(safe-area-inset-top));
+    left: calc(10px + env(safe-area-inset-left));
     gap: 6px;
   }
 
@@ -1385,8 +1409,8 @@ h1 {
   }
 
   .theme-switcher {
-    top: 12px;
-    right: 12px;
+    top: calc(10px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
     left: auto;
     transform: none;
   }
@@ -1396,15 +1420,20 @@ h1 {
   }
 
   .theme-btn {
-    padding: 7px 10px;
+    padding: 6px 9px;
   }
 
   .theme-emoji {
-    font-size: 1.25rem;
+    font-size: 1.2rem;
   }
 }
 
 @media (max-width: 680px) {
+  body {
+    padding: calc(64px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
+      calc(20px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  }
+
   .start-title {
     font-size: 2.5rem;
   }
@@ -1420,22 +1449,37 @@ h1 {
 
   .options-grid {
     grid-template-columns: 1fr;
-    max-width: 480px;
-    gap: 10px;
+    max-width: 440px;
+    gap: 8px;
   }
 
-  .option-label {
-    font-size: clamp(1.15rem, 4.5vw, 1.55rem);
+  .question-banner-content {
+    top: 23%;
+    bottom: 16%;
+    left: 15%;
+    right: 15%;
   }
 
   .question-text {
-    font-size: clamp(1.05rem, 4vw, 1.55rem);
+    font-size: clamp(0.95rem, 3.9vw, 1.5rem);
+    line-height: 1.1;
+  }
+
+  .question-text.is-long-question {
+    font-size: clamp(0.84rem, 3.2vw, 1.28rem);
+    line-height: 1.06;
+  }
+
+  .option-label {
+    font-size: clamp(1rem, 4.3vw, 1.5rem);
   }
 
   .quiz-hud {
     flex-wrap: wrap;
     justify-content: space-between;
     border-radius: var(--radius-sm);
+    padding: 8px 12px;
+    gap: 8px;
   }
 
   .progress-track {
@@ -1444,7 +1488,7 @@ h1 {
   }
 
   .quiz-card {
-    padding: 24px 20px;
+    padding: 24px 18px;
   }
 
   h1 {
@@ -1456,6 +1500,10 @@ h1 {
     text-align: center;
   }
 
+  .result-actions .btn {
+    flex: 1 1 130px;
+  }
+
   .quiz-actions {
     flex-direction: column-reverse;
     align-items: stretch;
@@ -1463,6 +1511,123 @@ h1 {
 
   .hint {
     text-align: center;
+  }
+}
+
+/* Compact Phones (e.g. iPhone SE 320px–420px, Galaxy A/S small widths) */
+@media (max-width: 440px) {
+  .pill-label {
+    display: none;
+  }
+
+  .floating-pill-btn {
+    padding: 7px 10px;
+    font-size: 1.1rem;
+  }
+
+  .theme-pills {
+    padding: 4px;
+    gap: 2px;
+  }
+
+  .theme-btn {
+    padding: 5px 7px;
+  }
+
+  .theme-emoji {
+    font-size: 1.12rem;
+  }
+
+  .quiz-card {
+    padding: 20px 14px;
+    gap: 16px;
+  }
+
+  .start-title {
+    font-size: 2.25rem;
+  }
+
+  .lobby-top {
+    flex-wrap: wrap;
+  }
+
+  .room-code-value {
+    font-size: 2rem;
+    letter-spacing: 0.12em;
+  }
+
+  .question-setting-row {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .question-setting-row .field-label {
+    font-size: 1.05rem;
+  }
+
+  .questions-count-input {
+    width: 68px;
+    height: 44px;
+    font-size: 1.65rem;
+  }
+
+  .question-text {
+    font-size: clamp(0.88rem, 3.8vw, 1.25rem);
+  }
+
+  .question-text.is-long-question {
+    font-size: clamp(0.76rem, 3.1vw, 1.05rem);
+  }
+
+  .option-label {
+    font-size: clamp(0.95rem, 4.2vw, 1.28rem);
+  }
+
+  .feedback-box {
+    padding: 10px 12px;
+  }
+
+  .feedback-box p {
+    font-size: 1rem;
+  }
+
+  .mp-player-chip {
+    font-size: 0.95rem;
+    padding: 3px 10px;
+  }
+
+  .modal-card {
+    padding: 22px 18px;
+  }
+}
+
+/* Landscape Phones (short viewport height) */
+@media (max-height: 500px) and (orientation: landscape) {
+  body {
+    padding-top: calc(58px + env(safe-area-inset-top));
+    padding-bottom: calc(14px + env(safe-area-inset-bottom));
+  }
+
+  .quiz-stage {
+    gap: 8px;
+  }
+
+  .question-banner {
+    max-width: 440px;
+  }
+
+  .options-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 680px;
+    gap: 8px 12px;
+  }
+
+  .question-text {
+    font-size: clamp(0.92rem, 2.3vw, 1.35rem);
+  }
+
+  .option-label {
+    font-size: clamp(0.92rem, 2vw, 1.25rem);
   }
 }
 

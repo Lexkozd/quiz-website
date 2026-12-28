@@ -1,44 +1,39 @@
 // Edit this file to customize the quiz title, description, and questions.
 window.QUIZ_DATA = {
-  badge: "Starter Quiz",
-  title: "Simple Quiz",
+  badge: "Winter Quiz",
+  title: "Winter Quiz",
   description:
-    "A starter set of sample questions. Tell me what topics, questions, or features you want to add next!",
+    "Test your winter knowledge with these 5 cozy questions!",
   questions: [
     {
-      question: "Which planet is known as the Red Planet?",
-      options: ["Venus", "Mars", "Jupiter", "Saturn"],
+      question: "Where does Santa Claus live?",
+      options: ["The South Pole", "The North Pole", "Greenland", "Iceland"],
       answerIndex: 1,
-      explanation: "Iron oxide (rust) on the surface of Mars gives it its reddish color."
+      explanation: "Santa Claus lives and has his workshop at the North Pole."
     },
     {
-      question: "What does HTML stand for?",
-      options: [
-        "HyperText Markup Language",
-        "High-Tech Modern Language",
-        "Hyperlink Text Management Logic",
-        "Home Tool Markup Language"
-      ],
+      question: "What is a house made entirely out of blocks of snow and ice called?",
+      options: ["Igloo", "Cabin", "Chalet", "Teepee"],
       answerIndex: 0,
-      explanation: "HTML (HyperText Markup Language) is the standard language used to structure web pages."
+      explanation: "An igloo is a dome-shaped house built out of blocks of snow and ice."
     },
     {
-      question: "Which ocean is the largest on Earth?",
-      options: ["Atlantic Ocean", "Indian Ocean", "Pacific Ocean", "Arctic Ocean"],
+      question: "What colour is a polar bear’s skin hiding underneath all its white fur?",
+      options: ["Pink", "White", "Black", "Grey"],
       answerIndex: 2,
-      explanation: "The Pacific Ocean covers about one-third of Earth's surface."
+      explanation: "Polar bears have black skin underneath their fur to help absorb warmth from the sun."
     },
     {
-      question: "How many sides does a hexagon have?",
-      options: ["Five", "Six", "Seven", "Eight"],
+      question: "What do you get when you roll up three big snowballs, stack them on top of each other, and add a carrot?",
+      options: ["A snow fort", "A snowman", "An igloo", "A snow angel"],
       answerIndex: 1,
-      explanation: "A hexagon is a polygon with six straight sides and six angles."
+      explanation: "Stacking three snowballs and adding a carrot for a nose makes a snowman!"
     },
     {
-      question: "Which element has the chemical symbol 'O'?",
-      options: ["Gold", "Osmium", "Oxygen", "Oganesson"],
-      answerIndex: 2,
-      explanation: "Oxygen has the chemical symbol O and atomic number 8."
+      question: "Which animals pull Santa's sleigh?",
+      options: ["Huskies", "Polar bears", "Penguins", "Reindeer"],
+      answerIndex: 3,
+      explanation: "Santa's sleigh is pulled by reindeer."
     }
   ]
 };

@@ -56,6 +56,7 @@
     [startScreen, quizScreen, resultScreen].forEach((screen) => {
       screen.classList.toggle("hidden", screen !== screenToShow);
     });
+    document.body.classList.toggle("bg-blurred", screenToShow === quizScreen);
   }
 
   function startQuiz() {

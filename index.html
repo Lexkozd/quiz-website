@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=13" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -151,9 +151,14 @@
 
         <div class="mp-or">or start your own room</div>
 
-        <button id="create-room-btn" class="btn btn-secondary" type="button">
-          ✨ Create New Room
-        </button>
+        <div class="mp-create-actions">
+          <button id="create-room-btn" class="btn btn-secondary" type="button">
+            ✨ Create Room
+          </button>
+          <button id="create-tv-room-btn" class="btn btn-secondary" type="button" title="Display questions, live scores, and leaderboard on a TV">
+            📺 Host Mode (TV)
+          </button>
+        </div>
 
         <p id="mp-status" class="mp-status hidden" role="status"></p>
       </div>
@@ -174,6 +179,9 @@
             📋 Copy
           </button>
         </div>
+        <span id="lobby-tv-join-hint" class="tv-join-hint hidden">
+          📱 Players join on their phones using this code
+        </span>
       </div>
 
       <!-- Host-Editable Question Count -->
@@ -193,6 +201,18 @@
         />
         <strong id="lobby-question-display" class="question-count-badge hidden">5</strong>
       </div>
+
+      <!-- Host Mode (TV) Toggle (visible to host only) -->
+      <label id="lobby-tv-toggle-row" class="question-setting-row tv-toggle-row hidden" for="lobby-tv-mode-toggle">
+        <span class="tv-toggle-text">
+          <span class="field-label">📺 Host Mode (TV)</span>
+          <span class="max-hint">Show live scores &amp; leaderboard on screen without playing on this device</span>
+        </span>
+        <span class="switch">
+          <input id="lobby-tv-mode-toggle" type="checkbox" />
+          <span class="switch-slider" aria-hidden="true"></span>
+        </span>
+      </label>
 
       <div class="players-section">
         <h3 class="players-heading">
@@ -224,28 +244,40 @@
         <span id="score-counter" class="score-pill">⭐ Score: 0</span>
       </header>
 
-      <!-- Live Multiplayer Score Strip (shown only in multiplayer) -->
+      <!-- Live Multiplayer Score Strip (shown for normal multiplayer players) -->
       <div id="mp-live-bar" class="mp-live-bar hidden" aria-label="Room players"></div>
 
-      <div id="question-stage" class="question-stage">
-        <div class="question-banner">
-          <img
-            class="question-banner-img"
-            src="Assets/questionbanner.png"
-            alt=""
-            aria-hidden="true"
-          />
-          <div class="question-banner-content">
-            <h2 id="question-text" class="question-text"></h2>
+      <div class="quiz-body">
+        <div id="question-stage" class="question-stage">
+          <div class="question-banner">
+            <img
+              class="question-banner-img"
+              src="Assets/questionbanner.png"
+              alt=""
+              aria-hidden="true"
+            />
+            <div class="question-banner-content">
+              <h2 id="question-text" class="question-text"></h2>
+            </div>
+          </div>
+
+          <div id="options-list" class="options-grid" role="group" aria-label="Answer choices"></div>
+
+          <div id="feedback-box" class="feedback-box hidden" role="status">
+            <strong id="feedback-title"></strong>
+            <p id="feedback-explanation"></p>
           </div>
         </div>
 
-        <div id="options-list" class="options-grid" role="group" aria-label="Answer choices"></div>
-
-        <div id="feedback-box" class="feedback-box hidden" role="status">
-          <strong id="feedback-title"></strong>
-          <p id="feedback-explanation"></p>
-        </div>
+        <!-- TV Host Mode Live Scoreboard & Leaderboard Panel -->
+        <aside id="tv-scoreboard" class="tv-scoreboard hidden" aria-label="Live TV Leaderboard">
+          <div class="tv-board-header">
+            <h3 class="tv-board-title">🏆 Leaderboard</h3>
+            <span id="tv-room-badge" class="tv-room-badge">🔑 -----</span>
+          </div>
+          <div id="tv-answered-status" class="tv-answered-status">👥 0 / 0 Answered</div>
+          <ol id="tv-leaderboard-list" class="tv-leaderboard-list"></ol>
+        </aside>
       </div>
 
       <div class="quiz-actions">
@@ -259,15 +291,18 @@
     <!-- Results Screen -->
     <section id="result-screen" class="screen quiz-card hidden">
       <span class="badge">🏆 Quiz Complete</span>
-      <h2 class="result-heading">Your Results</h2>
+      <h2 id="result-heading" class="result-heading">Your Results</h2>
 
-      <div class="score-summary">
+      <div id="personal-score-summary" class="score-summary">
         <div class="score-circle">
           <span id="result-percentage" class="score-percent">0%</span>
           <span id="result-fraction" class="score-fraction">0 / 0</span>
         </div>
         <p id="result-message" class="result-message"></p>
       </div>
+
+      <!-- TV Host Mode Winner Podium (shown only in TV Host Mode) -->
+      <div id="tv-podium-section" class="tv-podium hidden" aria-label="Top 3 Podium"></div>
 
       <!-- Multiplayer Leaderboard (shown only in multiplayer) -->
       <div id="mp-leaderboard-section" class="leaderboard-section hidden">
@@ -284,7 +319,7 @@
         </button>
       </div>
 
-      <div class="review-section">
+      <div id="personal-review-section" class="review-section">
         <h3 class="review-title">📋 Answer Review</h3>
         <div id="review-list" class="review-list"></div>
       </div>
@@ -311,7 +346,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=5"></script>
-  <script src="multiplayer.js?v=7"></script>
-  <script src="app.js?v=15"></script>
+  <script src="multiplayer.js?v=8"></script>
+  <script src="app.js?v=16"></script>
 </body>
 </html>

@@ -22,6 +22,7 @@
   let state = {
     active: false,
     isHost: false,
+    hostSpectator: false,
     roomCode: "",
     playerId: "",
     playerKey: "",
@@ -104,6 +105,7 @@
     state = {
       active: false,
       isHost: false,
+      hostSpectator: false,
       roomCode: "",
       playerId: "",
       playerKey: "",
@@ -135,7 +137,13 @@
     callbacks.onPlayersUpdated?.(list);
   }
 
-  function createRoom(hostName, cbs = {}, initialTotalQuestions = 0, attempt = 0) {
+  function createRoom(
+    hostName,
+    cbs = {},
+    initialTotalQuestions = 0,
+    initialHostSpectator = false,
+    attempt = 0
+  ) {
     if (typeof window.Peer !== "function") {
       cbs.onError?.("Multiplayer library failed to load. Please refresh and try again.");
       return;
@@ -151,6 +159,7 @@
 
     state.active = true;
     state.isHost = true;
+    state.hostSpectator = Boolean(initialHostSpectator);
     state.roomCode = roomCode;
     state.playerId = peerId;
     state.playerKey = hostKey;
@@ -164,18 +173,20 @@
 
     peer.on("open", (id) => {
       state.playerId = id;
-      playersMap.set(hostKey, {
-        key: hostKey,
-        id,
-        name: cleanName,
-        isHost: true,
-        score: 0,
-        answered: false,
-        lastAnsweredIndex: -1,
-        lastSelectedIndex: -1,
-        answers: [],
-        connected: true
-      });
+      if (!state.hostSpectator) {
+        playersMap.set(hostKey, {
+          key: hostKey,
+          id,
+          name: cleanName,
+          isHost: true,
+          score: 0,
+          answered: false,
+          lastAnsweredIndex: -1,
+          lastSelectedIndex: -1,
+          answers: [],
+          connected: true
+        });
+      }
       callbacks.onRoomCreated?.(roomCode, getPlayersArray());
     });
 
@@ -189,8 +200,8 @@
           const joinedName = String(msg.name || "").trim().slice(0, 20) || "Player";
           const nameKey = normalizeNameKey(joinedName);
 
-          // Do not allow a guest to overwrite the host's slot
-          if (nameKey === state.playerKey) {
+          // Do not allow a guest to overwrite a playing host's slot
+          if (!state.hostSpectator && nameKey === state.playerKey) {
             conn.send({
               type: "join-error",
               message: "That name is already used by the host. Please choose another name."
@@ -296,7 +307,7 @@
 
     peer.on("error", (err) => {
       if (err?.type === "unavailable-id" && attempt < 3) {
-        createRoom(cleanName, cbs, state.totalQuestions, attempt + 1);
+        createRoom(cleanName, cbs, state.totalQuestions, state.hostSpectator, attempt + 1);
         return;
       }
       callbacks.onError?.(`Connection error: ${err?.message || err?.type || "Unable to create room."}`);
@@ -436,6 +447,38 @@
     });
   }
 
+  function hostSetSpectatorMode(enabled) {
+    if (!state.isHost) return;
+    const isSpectator = Boolean(enabled);
+    if (state.hostSpectator === isSpectator) return;
+    state.hostSpectator = isSpectator;
+
+    if (isSpectator) {
+      const existing = playersMap.get(state.playerKey);
+      if (existing && existing.isHost) {
+        playersMap.delete(state.playerKey);
+      }
+    } else if (!playersMap.has(state.playerKey)) {
+      const rebuilt = new Map();
+      rebuilt.set(state.playerKey, {
+        key: state.playerKey,
+        id: state.playerId,
+        name: state.playerName || "Host",
+        isHost: true,
+        score: 0,
+        answered: false,
+        lastAnsweredIndex: -1,
+        lastSelectedIndex: -1,
+        answers: [],
+        connected: true
+      });
+      playersMap.forEach((val, key) => rebuilt.set(key, val));
+      playersMap = rebuilt;
+    }
+
+    notifyPlayersUpdated();
+  }
+
   function hostSetTotalQuestions(totalQuestions) {
     if (!state.isHost) return;
     state.totalQuestions = Number(totalQuestions) || 0;
@@ -550,6 +593,7 @@
   window.QuizMultiplayer = {
     createRoom,
     joinRoom,
+    hostSetSpectatorMode,
     hostSetTotalQuestions,
     hostStartQuiz,
     hostNextQuestion,

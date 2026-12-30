@@ -257,6 +257,50 @@ body.bg-blurred .bg-layer {
   }
 }
 
+/* Brand Logo Framing (Assets/logo.png visible bounds + buffer: 2144x912 inside 2816x1408) */
+.logo-frame {
+  position: relative;
+  aspect-ratio: 2144 / 912;
+  overflow: hidden;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.2));
+}
+
+.logo-frame-img {
+  position: absolute;
+  left: -15.67%;
+  top: -27.19%;
+  width: 131.34%;
+  height: 154.39%;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+.start-title-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.start-title-logo {
+  width: 184px;
+  max-width: 65%;
+}
+
+.site-logo-corner {
+  position: fixed;
+  left: calc(16px + env(safe-area-inset-left));
+  bottom: calc(14px + env(safe-area-inset-bottom));
+  z-index: 15;
+  pointer-events: none;
+  animation: fadeSlideUp 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.corner-logo {
+  width: 148px;
+}
+
 /* Top-Left Floating Controls (Exit + Music) */
 .top-left-controls {
   position: fixed;
@@ -1775,7 +1819,20 @@ body.tv-host-mode .quiz-body {
 @media (max-width: 680px) {
   body {
     padding: calc(64px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
-      calc(20px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+      calc(72px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+  }
+
+  .site-logo-corner {
+    left: calc(10px + env(safe-area-inset-left));
+    bottom: calc(10px + env(safe-area-inset-bottom));
+  }
+
+  .corner-logo {
+    width: 108px;
+  }
+
+  .start-title-logo {
+    width: 152px;
   }
 
   .start-title {
@@ -1902,6 +1959,14 @@ body.tv-host-mode .quiz-body {
 
   .start-title {
     font-size: 2.25rem;
+  }
+
+  .corner-logo {
+    width: 92px;
+  }
+
+  .start-title-logo {
+    width: 136px;
   }
 
   .lobby-top {

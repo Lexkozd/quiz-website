@@ -587,6 +587,58 @@ body.tv-host-mode .quiz-card {
   line-height: 1.1;
 }
 
+.category-badge {
+  font-size: 1.15rem;
+  padding: 7px 14px;
+}
+
+.quiz-picker-row {
+  flex-wrap: wrap;
+}
+
+.quiz-category-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+
+.category-btn {
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-family: inherit;
+  font-size: 1.1rem;
+  letter-spacing: 0.02em;
+  padding: 6px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.2s ease, color 0.2s ease, transform 0.14s ease;
+}
+
+.category-btn:hover {
+  background: var(--primary-soft);
+}
+
+.category-btn:active {
+  transform: scale(0.96);
+}
+
+.category-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.category-btn.active {
+  background: var(--primary);
+  color: var(--primary-text);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
 .quiz-stage {
   align-items: center;
   gap: 14px;

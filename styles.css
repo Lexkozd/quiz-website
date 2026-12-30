@@ -276,18 +276,6 @@ body.bg-blurred .bg-layer {
   user-select: none;
 }
 
-.start-title-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-
-.start-title-logo {
-  width: 184px;
-  max-width: 65%;
-}
-
 .site-logo-corner {
   position: fixed;
   left: calc(16px + env(safe-area-inset-left));
@@ -1831,10 +1819,6 @@ body.tv-host-mode .quiz-body {
     width: 108px;
   }
 
-  .start-title-logo {
-    width: 152px;
-  }
-
   .start-title {
     font-size: 2.5rem;
   }
@@ -1963,10 +1947,6 @@ body.tv-host-mode .quiz-body {
 
   .corner-logo {
     width: 92px;
-  }
-
-  .start-title-logo {
-    width: 136px;
   }
 
   .lobby-top {

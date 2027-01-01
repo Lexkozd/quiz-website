@@ -1489,6 +1489,13 @@
     }
   });
 
+  roomCodeInput.addEventListener("paste", () => {
+    setTimeout(() => {
+      const normalized = mp?.normalizeRoomCode?.(roomCodeInput.value);
+      if (normalized) roomCodeInput.value = normalized;
+    }, 0);
+  });
+
   roomCodeInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();

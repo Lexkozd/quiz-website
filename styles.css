@@ -1806,6 +1806,7 @@ body.tv-host-mode .quiz-body {
 
 @media (max-width: 680px) {
   body {
+    font-size: 1.25rem;
     padding: calc(64px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right))
       calc(72px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   }
@@ -1819,8 +1820,39 @@ body.tv-host-mode .quiz-body {
     width: 108px;
   }
 
+  h1,
   .start-title {
-    font-size: 2.5rem;
+    font-size: 3rem;
+  }
+
+  .btn {
+    font-size: 1.45rem;
+    padding: 13px 20px;
+  }
+
+  .btn-lg {
+    font-size: 1.6rem;
+    padding: 15px 22px;
+  }
+
+  .field-label,
+  .question-setting-row .field-label {
+    font-size: 1.3rem;
+  }
+
+  .max-hint,
+  .mp-or,
+  .mp-divider,
+  .room-code-label {
+    font-size: 1.1rem;
+  }
+
+  .text-input {
+    font-size: 1.4rem;
+  }
+
+  .category-btn {
+    font-size: 1.25rem;
   }
 
   .mode-actions {
@@ -1847,37 +1879,44 @@ body.tv-host-mode .quiz-body {
 
   .options-grid {
     grid-template-columns: 1fr;
-    max-width: 440px;
-    gap: 8px;
+    max-width: 460px;
+    gap: 9px;
   }
 
   .question-banner-content {
-    top: 23%;
-    bottom: 16%;
-    left: 15%;
-    right: 15%;
+    top: 22%;
+    bottom: 15%;
+    left: 13.5%;
+    right: 13.5%;
   }
 
   .question-text {
-    font-size: clamp(0.95rem, 3.9vw, 1.5rem);
+    font-size: clamp(1.25rem, 4.8vw, 1.75rem);
     line-height: 1.1;
   }
 
   .question-text.is-long-question {
-    font-size: clamp(0.84rem, 3.2vw, 1.28rem);
-    line-height: 1.06;
+    font-size: clamp(1.05rem, 3.8vw, 1.48rem);
+    line-height: 1.05;
   }
 
   .option-label {
-    font-size: clamp(1rem, 4.3vw, 1.5rem);
+    left: 37%;
+    right: 14%;
+    font-size: clamp(1.3rem, 5.2vw, 1.75rem);
   }
 
   .quiz-hud {
     flex-wrap: wrap;
     justify-content: space-between;
     border-radius: var(--radius-sm);
-    padding: 8px 12px;
+    padding: 9px 14px;
     gap: 8px;
+  }
+
+  .counter,
+  .score-pill {
+    font-size: 1.3rem;
   }
 
   .progress-track {
@@ -1885,12 +1924,67 @@ body.tv-host-mode .quiz-body {
     flex-basis: 100%;
   }
 
+  .feedback-box strong {
+    font-size: 1.55rem;
+  }
+
+  .feedback-box p {
+    font-size: 1.3rem;
+  }
+
+  .hint {
+    font-size: 1.22rem;
+    text-align: center;
+  }
+
+  .mp-player-chip {
+    font-size: 1.15rem;
+  }
+
+  .player-row,
+  .leaderboard-row,
+  .guest-wait {
+    font-size: 1.35rem;
+  }
+
   .quiz-card {
     padding: 24px 18px;
   }
 
-  h1 {
-    font-size: 2.2rem;
+  .result-heading {
+    font-size: 2.4rem;
+  }
+
+  .score-percent {
+    font-size: 2rem;
+  }
+
+  .score-fraction {
+    font-size: 1.2rem;
+  }
+
+  .result-message {
+    font-size: 1.4rem;
+  }
+
+  .review-title {
+    font-size: 1.5rem;
+  }
+
+  .review-question {
+    font-size: 1.3rem;
+  }
+
+  .review-meta {
+    font-size: 1.15rem;
+  }
+
+  .modal-title {
+    font-size: 2.15rem;
+  }
+
+  .modal-desc {
+    font-size: 1.3rem;
   }
 
   .score-summary {
@@ -1906,10 +2000,6 @@ body.tv-host-mode .quiz-body {
     flex-direction: column-reverse;
     align-items: stretch;
   }
-
-  .hint {
-    text-align: center;
-  }
 }
 
 /* Compact Phones (e.g. iPhone SE 320px–420px, Galaxy A/S small widths) */
@@ -1920,7 +2010,7 @@ body.tv-host-mode .quiz-body {
 
   .floating-pill-btn {
     padding: 7px 10px;
-    font-size: 1.1rem;
+    font-size: 1.15rem;
   }
 
   .theme-pills {
@@ -1933,7 +2023,7 @@ body.tv-host-mode .quiz-body {
   }
 
   .theme-emoji {
-    font-size: 1.12rem;
+    font-size: 1.18rem;
   }
 
   .quiz-card {
@@ -1941,8 +2031,9 @@ body.tv-host-mode .quiz-body {
     gap: 16px;
   }
 
+  h1,
   .start-title {
-    font-size: 2.25rem;
+    font-size: 2.75rem;
   }
 
   .corner-logo {
@@ -1954,7 +2045,7 @@ body.tv-host-mode .quiz-body {
   }
 
   .room-code-value {
-    font-size: 2rem;
+    font-size: 2.4rem;
     letter-spacing: 0.12em;
   }
 
@@ -1964,38 +2055,38 @@ body.tv-host-mode .quiz-body {
   }
 
   .question-setting-row .field-label {
-    font-size: 1.05rem;
+    font-size: 1.2rem;
   }
 
   .questions-count-input {
-    width: 68px;
-    height: 44px;
-    font-size: 1.65rem;
+    width: 72px;
+    height: 46px;
+    font-size: 1.9rem;
   }
 
   .question-text {
-    font-size: clamp(0.88rem, 3.8vw, 1.25rem);
+    font-size: clamp(1.18rem, 4.7vw, 1.5rem);
   }
 
   .question-text.is-long-question {
-    font-size: clamp(0.76rem, 3.1vw, 1.05rem);
+    font-size: clamp(0.98rem, 3.7vw, 1.25rem);
   }
 
   .option-label {
-    font-size: clamp(0.95rem, 4.2vw, 1.28rem);
+    font-size: clamp(1.25rem, 5.1vw, 1.55rem);
   }
 
   .feedback-box {
-    padding: 10px 12px;
+    padding: 10px 14px;
   }
 
   .feedback-box p {
-    font-size: 1rem;
+    font-size: 1.2rem;
   }
 
   .mp-player-chip {
-    font-size: 0.95rem;
-    padding: 3px 10px;
+    font-size: 1.1rem;
+    padding: 4px 10px;
   }
 
   .modal-card {
@@ -2015,21 +2106,21 @@ body.tv-host-mode .quiz-body {
   }
 
   .question-banner {
-    max-width: 440px;
+    max-width: 460px;
   }
 
   .options-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    max-width: 680px;
+    max-width: 700px;
     gap: 8px 12px;
   }
 
   .question-text {
-    font-size: clamp(0.92rem, 2.3vw, 1.35rem);
+    font-size: clamp(1.1rem, 2.7vw, 1.5rem);
   }
 
   .option-label {
-    font-size: clamp(0.92rem, 2vw, 1.25rem);
+    font-size: clamp(1.1rem, 2.4vw, 1.45rem);
   }
 }
 

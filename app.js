@@ -1388,7 +1388,7 @@
     if (tvActive) {
       roundPointsPillEl.classList.add("hidden");
       roundVerdictBannerEl.className = "round-verdict-banner tv-reveal";
-      roundVerdictTitleEl.textContent = `✅ ${correctOptionText}`;
+      roundVerdictTitleEl.textContent = correctOptionText;
       roundCorrectAnswerEl.textContent = current.question;
       if (baseExplanation) {
         roundVerdictDetailEl.textContent = baseExplanation;
@@ -1410,25 +1410,25 @@
         roundPointsPillEl.textContent = "+0 pts";
         roundVerdictBannerEl.className = "round-verdict-banner wrong";
         roundVerdictTitleEl.textContent = "⏰ No Answer";
-        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+        roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
       } else if (gotBonus) {
         roundPointsPillEl.className = "round-points-pill bonus";
         roundPointsPillEl.textContent = "+2 pts ⚡";
         roundVerdictBannerEl.className = "round-verdict-banner correct bonus";
         roundVerdictTitleEl.textContent = "⚡ First Correct!";
-        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+        roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
       } else if (isCorrect) {
         roundPointsPillEl.className = "round-points-pill correct";
         roundPointsPillEl.textContent = "+1 pt";
         roundVerdictBannerEl.className = "round-verdict-banner correct";
         roundVerdictTitleEl.textContent = "🎉 You Got It Right!";
-        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+        roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
       } else {
         roundPointsPillEl.className = "round-points-pill wrong";
         roundPointsPillEl.textContent = "+0 pts";
         roundVerdictBannerEl.className = "round-verdict-banner wrong";
         roundVerdictTitleEl.textContent = "❄️ Wrong Answer";
-        roundCorrectAnswerEl.textContent = `❌ You picked: ${current.options[selectedAnswerIndex]}  •  ✅ Correct: ${correctOptionText}`;
+        roundCorrectAnswerEl.textContent = `❌ You picked: ${current.options[selectedAnswerIndex]}  •  Correct: ${correctOptionText}`;
       }
 
       if (baseExplanation) {

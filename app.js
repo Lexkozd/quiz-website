@@ -32,6 +32,7 @@
   const soloPanel = document.getElementById("solo-panel");
   const soloQuestionCountInput = document.getElementById("solo-question-count");
   const soloQuestionMaxEl = document.getElementById("solo-question-max");
+  const soloAutoTimerToggle = document.getElementById("solo-auto-timer-toggle");
   const startBtn = document.getElementById("start-btn");
   const mpPanel = document.getElementById("mp-panel");
   const playerNameInput = document.getElementById("player-name-input");
@@ -61,6 +62,9 @@
   const lobbyQuestionCountInput = document.getElementById("lobby-question-count");
   const lobbyQuestionMaxEl = document.getElementById("lobby-question-max");
   const lobbyQuestionDisplayEl = document.getElementById("lobby-question-display");
+  const lobbyAutoTimerSwitchEl = document.getElementById("lobby-auto-timer-switch");
+  const lobbyAutoTimerToggle = document.getElementById("lobby-auto-timer-toggle");
+  const lobbyAutoTimerDisplayEl = document.getElementById("lobby-auto-timer-display");
   const lobbyTvToggleRow = document.getElementById("lobby-tv-toggle-row");
   const lobbyTvModeToggle = document.getElementById("lobby-tv-mode-toggle");
   const lobbyPlayerCountEl = document.getElementById("lobby-player-count");
@@ -105,6 +109,7 @@
   const categoryButtons = document.querySelectorAll(".category-btn");
   const THEME_STORAGE_KEY = "winter-quiz-theme";
   const NAME_STORAGE_KEY = "winter-quiz-player-name";
+  const AUTO_TIMER_STORAGE_KEY = "winter-quiz-auto-timer";
   const VALID_THEMES = new Set(["snow", "forest", "fireplace", "aurora"]);
   const AUTO_ADVANCE_SECONDS = 5;
 
@@ -125,6 +130,7 @@
   let autoAdvanceInterval = null;
   let autoAdvanceQuestionIndex = -1;
   let selectedCategory = "winter";
+  let autoTimerEnabled = true;
   let activeQuestions = QUIZ_CATALOG.winter.questions.slice();
   let currentIndex = 0;
   let score = 0;
@@ -251,6 +257,30 @@
     }, 1000);
   }
 
+  function setAutoTimerEnabled(enabled, { save = true, syncToRoom = false } = {}) {
+    autoTimerEnabled = Boolean(enabled);
+    soloAutoTimerToggle.checked = autoTimerEnabled;
+    lobbyAutoTimerToggle.checked = autoTimerEnabled;
+    lobbyAutoTimerDisplayEl.textContent = autoTimerEnabled ? "On (5s)" : "Off";
+
+    if (save) {
+      try {
+        localStorage.setItem(AUTO_TIMER_STORAGE_KEY, String(autoTimerEnabled));
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+
+    if (syncToRoom && isMultiplayer && mp?.getState().isHost) {
+      const count = clampQuestionInput(lobbyQuestionCountInput, selectedCategory);
+      mp.hostSetSettings({
+        totalQuestions: count,
+        quizCategory: selectedCategory,
+        autoTimer: autoTimerEnabled
+      });
+    }
+  }
+
   function checkMultiplayerAutoAdvance() {
     if (!isMultiplayer || !mp?.getState().isHost) return;
     if (activeScreen !== quizScreen) return;
@@ -263,6 +293,12 @@
     if (isTvHost() && !tvAnswerRevealed) {
       revealTvAnswer();
     }
+
+    if (!autoTimerEnabled) {
+      keyboardHintEl.textContent = "✅ Everyone answered! Press Next when ready";
+      return;
+    }
+
     mp.hostBroadcastCountdown(currentIndex, AUTO_ADVANCE_SECONDS);
     startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
   }
@@ -326,7 +362,11 @@
     if (syncToRoom && isMultiplayer && mp?.getState().isHost) {
       const count = clampQuestionInput(lobbyQuestionCountInput, selectedCategory);
       applyQuestionCount(count, selectedCategory);
-      mp.hostSetSettings({ totalQuestions: count, quizCategory: selectedCategory });
+      mp.hostSetSettings({
+        totalQuestions: count,
+        quizCategory: selectedCategory,
+        autoTimer: autoTimerEnabled
+      });
     }
   }
 
@@ -925,14 +965,20 @@
       } else {
         nextBtn.classList.add("hidden");
         if (autoAdvanceQuestionIndex !== currentIndex) {
-          keyboardHintEl.textContent = "⏳ Waiting for everyone to answer...";
+          keyboardHintEl.textContent = autoTimerEnabled
+            ? "⏳ Waiting for everyone to answer..."
+            : "⏳ Waiting for host to continue...";
         }
       }
     } else {
       nextBtn.textContent =
         currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
       nextBtn.classList.remove("hidden");
-      startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
+      if (autoTimerEnabled) {
+        startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
+      } else {
+        keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
+      }
     }
   }
 
@@ -993,8 +1039,12 @@
   function handleNextButtonClick() {
     if (isTvHost() && !tvAnswerRevealed) {
       revealTvAnswer();
-      mp.hostBroadcastCountdown(currentIndex, AUTO_ADVANCE_SECONDS);
-      startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
+      if (autoTimerEnabled) {
+        mp.hostBroadcastCountdown(currentIndex, AUTO_ADVANCE_SECONDS);
+        startAutoAdvance(AUTO_ADVANCE_SECONDS, true);
+      } else {
+        keyboardHintEl.textContent = "💡 Press Next Question when ready";
+      }
       return;
     }
     nextQuestion();
@@ -1074,10 +1124,13 @@
     }
   }
 
-  function enterLobby(roomCode, isHost, players, totalCount, quizCategory) {
+  function enterLobby(roomCode, isHost, players, totalCount, quizCategory, autoTimer) {
     isMultiplayer = true;
     if (quizCategory) {
       setQuizCategory(quizCategory, false);
+    }
+    if (typeof autoTimer === "boolean") {
+      setAutoTimerEnabled(autoTimer, { save: isHost, syncToRoom: false });
     }
     const pool = getCurrentPool();
     const count = applyQuestionCount(totalCount || getDefaultQuestionCount(), selectedCategory);
@@ -1094,6 +1147,10 @@
     lobbyQuestionCountInput.max = String(Math.max(1, pool.length));
     lobbyQuestionCountInput.value = String(count);
     lobbyQuestionDisplayEl.textContent = String(count);
+
+    lobbyAutoTimerSwitchEl.classList.toggle("hidden", !isHost);
+    lobbyAutoTimerDisplayEl.classList.toggle("hidden", isHost);
+    lobbyAutoTimerDisplayEl.textContent = autoTimerEnabled ? "On (5s)" : "Off";
 
     syncTvHostUi();
     renderPlayers(players);
@@ -1118,6 +1175,7 @@
 
     const initialCategory = selectedCategory;
     const initialCount = getDefaultQuestionCount(initialCategory);
+    const initialAutoTimer = autoTimerEnabled;
     mp.createRoom(
       hostName,
       {
@@ -1129,8 +1187,12 @@
         onRoomCreated: (code, players) => {
           setMpButtonsBusy(false);
           setMpStatus(mpStatusEl, "");
-          mp.hostSetSettings({ totalQuestions: initialCount, quizCategory: initialCategory });
-          enterLobby(code, true, players, initialCount, initialCategory);
+          mp.hostSetSettings({
+            totalQuestions: initialCount,
+            quizCategory: initialCategory,
+            autoTimer: initialAutoTimer
+          });
+          enterLobby(code, true, players, initialCount, initialCategory, initialAutoTimer);
         },
         onPlayersUpdated: (players) => renderPlayers(players)
       },
@@ -1169,7 +1231,8 @@
         totalCount,
         restoredPlayer,
         questionOrder,
-        quizCategory
+        quizCategory,
+        autoTimer
       ) => {
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
@@ -1177,6 +1240,9 @@
         stopHostMusic(); // Guests never play background music
         if (quizCategory) {
           setQuizCategory(quizCategory, false);
+        }
+        if (typeof autoTimer === "boolean") {
+          setAutoTimerEnabled(autoTimer, { save: false, syncToRoom: false });
         }
         const count = applyQuestionOrder(
           questionOrder,
@@ -1210,13 +1276,16 @@
         } else if (phase === "results") {
           showResults();
         } else {
-          enterLobby(roomCode, false, players, count, selectedCategory);
+          enterLobby(roomCode, false, players, count, selectedCategory, autoTimerEnabled);
         }
       },
       onPlayersUpdated: (players) => renderPlayers(players),
-      onSettingsUpdated: (totalCount, quizCategory) => {
+      onSettingsUpdated: (totalCount, quizCategory, autoTimer) => {
         if (quizCategory) {
           setQuizCategory(quizCategory, false);
+        }
+        if (typeof autoTimer === "boolean") {
+          setAutoTimerEnabled(autoTimer, { save: false, syncToRoom: false });
         }
         const count = applyQuestionCount(totalCount, selectedCategory);
         lobbyQuestionDisplayEl.textContent = String(count);
@@ -1241,7 +1310,7 @@
         renderPlayers(players);
         showResults();
       },
-      onReturnToLobby: (players, totalCount, quizCategory) => {
+      onReturnToLobby: (players, totalCount, quizCategory, autoTimer) => {
         clearAutoAdvance();
         score = 0;
         userAnswers = [];
@@ -1250,7 +1319,8 @@
           false,
           players,
           totalCount || activeQuestions.length,
-          quizCategory || selectedCategory
+          quizCategory || selectedCategory,
+          typeof autoTimer === "boolean" ? autoTimer : autoTimerEnabled
         );
       },
       onHostDisconnected: () => {
@@ -1317,6 +1387,23 @@
     setQuizCategory("winter", false);
     lobbyQuestionDisplayEl.textContent = String(defaultCount);
 
+    let savedAutoTimer = true;
+    try {
+      const storedTimer = localStorage.getItem(AUTO_TIMER_STORAGE_KEY);
+      if (storedTimer === "false") savedAutoTimer = false;
+    } catch {
+      // Ignore storage errors.
+    }
+    setAutoTimerEnabled(savedAutoTimer, { save: false, syncToRoom: false });
+
+    soloAutoTimerToggle.addEventListener("change", () => {
+      setAutoTimerEnabled(soloAutoTimerToggle.checked, { save: true, syncToRoom: false });
+    });
+
+    lobbyAutoTimerToggle.addEventListener("change", () => {
+      setAutoTimerEnabled(lobbyAutoTimerToggle.checked, { save: true, syncToRoom: true });
+    });
+
     categoryButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
         const nextCat = btn.dataset.category;
@@ -1336,7 +1423,11 @@
       const count = clampQuestionInput(lobbyQuestionCountInput);
       applyQuestionCount(count);
       if (isMultiplayer && mp.getState().isHost) {
-        mp.hostSetSettings({ totalQuestions: count, quizCategory: selectedCategory });
+        mp.hostSetSettings({
+          totalQuestions: count,
+          quizCategory: selectedCategory,
+          autoTimer: autoTimerEnabled
+        });
       }
     };
     lobbyQuestionCountInput.addEventListener("change", syncHostQuestionCount);
@@ -1463,7 +1554,8 @@
         true,
         mpState.players,
         mpState.totalQuestions || activeQuestions.length,
-        mpState.quizCategory || selectedCategory
+        mpState.quizCategory || selectedCategory,
+        typeof mpState.autoTimer === "boolean" ? mpState.autoTimer : autoTimerEnabled
       );
     } else {
       stopHostMusic();

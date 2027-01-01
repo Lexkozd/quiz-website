@@ -134,6 +134,17 @@
           />
         </div>
 
+        <label class="question-setting-row tv-toggle-row" for="solo-auto-timer-toggle">
+          <span class="tv-toggle-text">
+            <span class="field-label">⏱️ Auto-Next Timer</span>
+            <span class="max-hint">Move to next question after 5s</span>
+          </span>
+          <span class="switch">
+            <input id="solo-auto-timer-toggle" type="checkbox" checked />
+            <span class="switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
+
         <button id="start-btn" class="btn btn-primary btn-lg" type="button">
           ⛄ Start Quiz
         </button>
@@ -251,6 +262,19 @@
           aria-label="Number of questions for room"
         />
         <strong id="lobby-question-display" class="question-count-badge hidden">5</strong>
+      </div>
+
+      <!-- Host-Editable Auto-Next Timer Toggle -->
+      <div class="question-setting-row">
+        <label class="tv-toggle-text" for="lobby-auto-timer-toggle">
+          <span class="field-label">⏱️ Auto-Next Timer</span>
+          <span class="max-hint">Move on automatically 5s after all answer</span>
+        </label>
+        <label id="lobby-auto-timer-switch" class="switch hidden">
+          <input id="lobby-auto-timer-toggle" type="checkbox" checked />
+          <span class="switch-slider" aria-hidden="true"></span>
+        </label>
+        <strong id="lobby-auto-timer-display" class="question-count-badge category-badge hidden">On (5s)</strong>
       </div>
 
       <!-- Host Mode (TV) Toggle (visible to host only) -->
@@ -405,7 +429,7 @@
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="questions.js?v=5"></script>
   <script src="maths-questions.js?v=1"></script>
-  <script src="multiplayer.js?v=9"></script>
-  <script src="app.js?v=17"></script>
+  <script src="multiplayer.js?v=10"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>

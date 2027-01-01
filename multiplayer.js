@@ -31,6 +31,7 @@
     currentQuestionIndex: 0,
     totalQuestions: 0,
     quizCategory: "winter",
+    autoTimer: true,
     questionOrder: []
   };
   let connectTimer = null;
@@ -115,6 +116,7 @@
       currentQuestionIndex: 0,
       totalQuestions: 0,
       quizCategory: "winter",
+      autoTimer: true,
       questionOrder: []
     };
   }
@@ -169,6 +171,7 @@
     state.phase = "lobby";
     state.totalQuestions = Number(initialTotalQuestions) || 0;
     state.quizCategory = "winter";
+    state.autoTimer = true;
 
     callbacks.onStatus?.("Creating room...", "info");
 
@@ -269,6 +272,7 @@
             questionIndex: state.currentQuestionIndex,
             totalQuestions: state.totalQuestions,
             quizCategory: state.quizCategory,
+            autoTimer: state.autoTimer,
             questionOrder: state.questionOrder,
             restoredPlayer
           });
@@ -384,6 +388,7 @@
           state.currentQuestionIndex = Number(msg.questionIndex) || 0;
           state.totalQuestions = Number(msg.totalQuestions) || 0;
           state.quizCategory = msg.quizCategory || "winter";
+          if (typeof msg.autoTimer === "boolean") state.autoTimer = msg.autoTimer;
           state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
           callbacks.onJoined?.(
             roomCode,
@@ -393,7 +398,8 @@
             state.totalQuestions,
             msg.restoredPlayer || null,
             state.questionOrder,
-            state.quizCategory
+            state.quizCategory,
+            state.autoTimer
           );
         } else if (msg.type === "players") {
           callbacks.onPlayersUpdated?.(msg.players || []);
@@ -404,7 +410,10 @@
           if (msg.quizCategory) {
             state.quizCategory = msg.quizCategory;
           }
-          callbacks.onSettingsUpdated?.(state.totalQuestions, state.quizCategory);
+          if (typeof msg.autoTimer === "boolean") {
+            state.autoTimer = msg.autoTimer;
+          }
+          callbacks.onSettingsUpdated?.(state.totalQuestions, state.quizCategory, state.autoTimer);
         } else if (msg.type === "question") {
           state.phase = "playing";
           state.currentQuestionIndex = Number(msg.index) || 0;
@@ -431,8 +440,14 @@
           state.questionOrder = [];
           if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
           if (msg.quizCategory) state.quizCategory = msg.quizCategory;
+          if (typeof msg.autoTimer === "boolean") state.autoTimer = msg.autoTimer;
           if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onReturnToLobby?.(msg.players || [], state.totalQuestions, state.quizCategory);
+          callbacks.onReturnToLobby?.(
+            msg.players || [],
+            state.totalQuestions,
+            state.quizCategory,
+            state.autoTimer
+          );
         }
       });
 
@@ -491,7 +506,7 @@
     notifyPlayersUpdated();
   }
 
-  function hostSetSettings({ totalQuestions, quizCategory } = {}) {
+  function hostSetSettings({ totalQuestions, quizCategory, autoTimer } = {}) {
     if (!state.isHost) return;
     if (totalQuestions !== undefined) {
       state.totalQuestions = Number(totalQuestions) || 0;
@@ -499,10 +514,14 @@
     if (quizCategory) {
       state.quizCategory = quizCategory;
     }
+    if (typeof autoTimer === "boolean") {
+      state.autoTimer = autoTimer;
+    }
     broadcast({
       type: "settings",
       totalQuestions: state.totalQuestions,
-      quizCategory: state.quizCategory
+      quizCategory: state.quizCategory,
+      autoTimer: state.autoTimer
     });
   }
 
@@ -587,7 +606,8 @@
       type: "lobby",
       players: list,
       totalQuestions: state.totalQuestions,
-      quizCategory: state.quizCategory
+      quizCategory: state.quizCategory,
+      autoTimer: state.autoTimer
     });
     callbacks.onPlayersUpdated?.(list);
   }

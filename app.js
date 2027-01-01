@@ -333,7 +333,7 @@
     categoryButtons.forEach((btn) => {
       const isActive = selectedCategories.includes(btn.dataset.category);
       btn.classList.toggle("active", isActive);
-      btn.setAttribute("aria-pressed", String(isActive));
+      btn.setAttribute("aria-checked", String(isActive));
     });
 
     lobbyCategoryDisplayEl.textContent = getSelectedLabel(selectedCategories);
@@ -1391,6 +1391,13 @@
 
     setQuizCategories(["winter"], false);
     lobbyQuestionDisplayEl.textContent = String(defaultCount);
+
+    document.querySelectorAll("[data-category-count]").forEach((el) => {
+      const info = QUIZ_CATALOG[el.dataset.categoryCount];
+      if (info) {
+        el.textContent = `${info.questions.length} Qs`;
+      }
+    });
 
     categoryButtons.forEach((btn) => {
       btn.addEventListener("click", () => {

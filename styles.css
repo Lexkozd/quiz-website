@@ -625,50 +625,87 @@ body.tv-host-mode .quiz-card {
 }
 
 .quiz-picker-row {
-  flex-wrap: wrap;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
 }
 
-.quiz-category-group {
-  display: inline-flex;
+.quiz-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.checklist-item {
+  width: 100%;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
   background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-}
-
-.category-btn {
-  border: none;
-  background: transparent;
   color: var(--text);
   font-family: inherit;
-  font-size: 1.1rem;
+  font-size: 1.2rem;
   letter-spacing: 0.02em;
-  padding: 6px 14px;
-  border-radius: 999px;
+  text-align: left;
   cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.2s ease, color 0.2s ease, transform 0.14s ease;
+  transition: background-color 0.2s ease, border-color 0.2s ease, transform 0.14s ease;
 }
 
-.category-btn:hover {
+.checklist-item:hover {
+  border-color: var(--primary);
   background: var(--primary-soft);
 }
 
-.category-btn:active {
-  transform: scale(0.96);
+.checklist-item:active {
+  transform: scale(0.985);
 }
 
-.category-btn:focus-visible {
-  outline: 2px solid var(--primary);
+.checklist-item:focus-visible {
+  outline: 3px solid var(--primary);
   outline-offset: 2px;
 }
 
-.category-btn.active {
+.checklist-item.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.check-tick {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: 2px solid var(--border);
+  background: var(--surface-subtle);
+  color: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.15rem;
+  line-height: 1;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.15s ease,
+    transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.checklist-item.active .check-tick {
   background: var(--primary);
+  border-color: var(--primary);
   color: var(--primary-text);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  transform: scale(1.06);
+}
+
+.checklist-label {
+  flex: 1;
+}
+
+.checklist-count {
+  font-size: 0.98rem;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .quiz-stage {
@@ -1844,8 +1881,13 @@ body.tv-host-mode .quiz-body {
     font-size: 1.4rem;
   }
 
-  .category-btn {
-    font-size: 1.25rem;
+  .checklist-item {
+    font-size: 1.35rem;
+    padding: 11px 14px;
+  }
+
+  .checklist-count {
+    font-size: 1.1rem;
   }
 
   .mode-actions {

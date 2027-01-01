@@ -54,7 +54,6 @@
   const lobbyRoleBadgeEl = document.getElementById("lobby-role-badge");
   const lobbyRoomCodeEl = document.getElementById("lobby-room-code");
   const copyCodeBtn = document.getElementById("copy-code-btn");
-  const lobbyTvJoinHintEl = document.getElementById("lobby-tv-join-hint");
   const lobbyCategoryPickerEl = document.getElementById("lobby-category-picker");
   const lobbyCategoryDisplayEl = document.getElementById("lobby-category-display");
   const lobbyQuestionCountInput = document.getElementById("lobby-question-count");
@@ -107,6 +106,29 @@
   const NAME_STORAGE_KEY = "winter-quiz-player-name";
   const VALID_THEMES = new Set(["snow", "forest", "fireplace", "aurora"]);
 
+  // Capture base URL path once so room links resolve cleanly as /quiz-website/CODE
+  const APP_BASE_PATH = (() => {
+    const cleanPath = window.location.pathname.replace(/\/index\.html$/i, "");
+    return cleanPath.endsWith("/") ? cleanPath : `${cleanPath}/`;
+  })();
+
+  function getRoomUrl(code) {
+    const cleanCode = String(code || "").trim().toUpperCase();
+    if (!cleanCode) return window.location.origin + APP_BASE_PATH;
+    return `${window.location.origin}${APP_BASE_PATH}${encodeURIComponent(cleanCode)}`;
+  }
+
+  function setBrowserRoomUrl(code) {
+    if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return;
+    try {
+      const cleanCode = String(code || "").trim().toUpperCase();
+      const target = cleanCode ? `${APP_BASE_PATH}${encodeURIComponent(cleanCode)}` : APP_BASE_PATH;
+      window.history.replaceState(null, "", target);
+    } catch {
+      // Ignore history API errors in restricted environments.
+    }
+  }
+
   // Music tracks (host device / solo only — never plays on multiplayer guests)
   const MUSIC_TRACKS = [
     { name: "Winter Quiz", src: "Assets/Winter%20Quiz.mp3" }
@@ -147,11 +169,9 @@
           ? "📺 TV Mode"
           : "👑 Host"
         : "⛄ Player";
-      lobbyTvJoinHintEl.classList.toggle("hidden", !tvActive);
       lobbyTvToggleRow.classList.toggle("hidden", !mpState.isHost);
       lobbyTvModeToggle.checked = tvActive;
     } else {
-      lobbyTvJoinHintEl.classList.add("hidden");
       lobbyTvToggleRow.classList.add("hidden");
     }
   }
@@ -1090,6 +1110,7 @@
     const pool = getCurrentPool();
     const count = applyQuestionCount(totalCount || getDefaultQuestionCount(), selectedCategory);
     lobbyRoomCodeEl.textContent = roomCode;
+    setBrowserRoomUrl(roomCode);
     hostStartBtn.classList.toggle("hidden", !isHost);
     guestWaitMsgEl.classList.toggle("hidden", isHost);
 
@@ -1180,6 +1201,7 @@
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
         isMultiplayer = true;
+        setBrowserRoomUrl(roomCode);
         stopHostMusic(); // Guests never play background music
         if (quizCategory) {
           setQuizCategory(quizCategory, false);
@@ -1260,6 +1282,7 @@
         answeredCounterEl.classList.add("hidden");
         mpLiveBarEl.classList.add("hidden");
         tvScoreboardEl.classList.add("hidden");
+        setBrowserRoomUrl("");
         setActiveMenuTab("multiplayer");
         setMpStatus(mpStatusEl, "The host closed the room.", "error");
         showScreen(startScreen);
@@ -1299,6 +1322,7 @@
     answeredCounterEl.classList.add("hidden");
     mpLiveBarEl.classList.add("hidden");
     tvScoreboardEl.classList.add("hidden");
+    setBrowserRoomUrl("");
     setMpButtonsBusy(false);
     setMpStatus(mpStatusEl, "");
     showScreen(startScreen);
@@ -1354,12 +1378,19 @@
       // Ignore storage errors.
     }
 
-    // Auto-fill room code if shared via ?room=CODE
+    // Auto-fill room code if opened via /<CODE> (redirected by 404.html) or ?room=CODE
     const params = new URLSearchParams(window.location.search);
-    const sharedRoom = params.get("room");
+    const sharedRoom = (params.get("room") || "")
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "");
     if (sharedRoom) {
-      roomCodeInput.value = sharedRoom.toUpperCase();
+      roomCodeInput.value = sharedRoom;
       setActiveMenuTab("multiplayer");
+      setBrowserRoomUrl(sharedRoom);
+      if (!playerNameInput.value.trim()) {
+        playerNameInput.focus();
+      }
     }
   }
 
@@ -1395,6 +1426,13 @@
     syncTvHostUi();
   });
 
+  playerNameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && roomCodeInput.value.trim()) {
+      event.preventDefault();
+      handleJoinRoom();
+    }
+  });
+
   roomCodeInput.addEventListener("keydown", (event) => {
     if (event.key === "Enter") {
       event.preventDefault();
@@ -1405,14 +1443,15 @@
   copyCodeBtn.addEventListener("click", async () => {
     const code = lobbyRoomCodeEl.textContent.trim();
     if (!code || code === "-----") return;
+    const roomUrl = getRoomUrl(code);
     try {
-      await navigator.clipboard.writeText(code);
-      copyCodeBtn.textContent = "✅ Copied!";
+      await navigator.clipboard.writeText(roomUrl);
+      copyCodeBtn.textContent = "✅ Link Copied!";
       setTimeout(() => {
-        copyCodeBtn.textContent = "📋 Copy";
+        copyCodeBtn.textContent = "📋 Copy Link";
       }, 1800);
     } catch {
-      copyCodeBtn.textContent = code;
+      window.prompt("Copy room link:", roomUrl);
     }
   });
 

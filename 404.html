@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Joining Room… | Winter Quiz</title>
+  <script>
+    (() => {
+      const trimmed = window.location.pathname.replace(/\/+$/, "");
+      const parts = trimmed.split("/").filter(Boolean);
+      const last = parts[parts.length - 1] || "";
+      const base =
+        parts.length > 1 ? "/" + parts.slice(0, -1).join("/") + "/" : "/";
+
+      if (/^[A-Za-z0-9]{4,8}$/.test(last)) {
+        window.location.replace(
+          base + "?room=" + encodeURIComponent(last.toUpperCase())
+        );
+      } else {
+        window.location.replace(base);
+      }
+    })();
+  </script>
+</head>
+<body>
+  <p>Redirecting to Winter Quiz…</p>
+</body>
+</html>

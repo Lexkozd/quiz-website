@@ -813,11 +813,6 @@ h1 {
   color: var(--text-muted);
 }
 
-.tv-join-hint {
-  font-size: 1rem;
-  color: var(--text-muted);
-}
-
 body.tv-host-mode .room-code-value {
   font-size: 3.1rem;
   letter-spacing: 0.22em;
@@ -931,11 +926,6 @@ body.tv-host-mode .room-code-value {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.room-code-label {
-  font-size: 1rem;
-  color: var(--text-muted);
 }
 
 .room-code-row {
@@ -1846,8 +1836,7 @@ body.tv-host-mode .quiz-body {
 
   .max-hint,
   .mp-or,
-  .mp-divider,
-  .room-code-label {
+  .mp-divider {
     font-size: 1.1rem;
   }
 

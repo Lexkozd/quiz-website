@@ -39,7 +39,6 @@
   const roomCodeInput = document.getElementById("room-code-input");
   const joinRoomBtn = document.getElementById("join-room-btn");
   const createRoomBtn = document.getElementById("create-room-btn");
-  const createTvRoomBtn = document.getElementById("create-tv-room-btn");
   const mpStatusEl = document.getElementById("mp-status");
 
   // Global controls & Exit modal
@@ -516,7 +515,6 @@
   function setMpButtonsBusy(busy) {
     joinRoomBtn.disabled = busy;
     createRoomBtn.disabled = busy;
-    createTvRoomBtn.disabled = busy;
   }
 
   function renderTvLiveLeaderboard(players) {
@@ -1473,7 +1471,6 @@
   });
 
   createRoomBtn.addEventListener("click", () => handleCreateRoom(false));
-  createTvRoomBtn.addEventListener("click", () => handleCreateRoom(true));
   joinRoomBtn.addEventListener("click", handleJoinRoom);
 
   lobbyTvModeToggle.addEventListener("change", () => {

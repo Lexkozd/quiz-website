@@ -856,6 +856,18 @@ h1 {
   gap: 10px;
 }
 
+.mp-join-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mp-join-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+}
+
 .mp-or {
   text-align: center;
   font-size: 1rem;
@@ -977,12 +989,211 @@ body.tv-host-mode .room-code-value {
   gap: 6px;
 }
 
+.room-code-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
 .room-code-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.lobby-qr-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.lobby-qr-box {
+  width: 132px;
+  height: 132px;
+  padding: 8px;
+  background: #ffffff;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 14px;
+}
+
+.lobby-qr-box svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.qr-caption {
+  font-size: 0.95rem;
+  color: var(--text-muted);
+}
+
+body.tv-host-mode .lobby-qr-box {
+  width: 184px;
+  height: 184px;
+  padding: 10px;
+}
+
+body.tv-host-mode .qr-caption {
+  font-size: 1.15rem;
+}
+
+/* QR Code Camera Scanner Modal */
+.qr-modal-card {
+  max-width: 440px;
+}
+
+.qr-video-frame {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #0b1220;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 2px solid var(--border);
+}
+
+.qr-video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.qr-reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 62%;
+  aspect-ratio: 1 / 1;
+  transform: translate(-50%, -50%);
+  border: 3px solid rgba(56, 189, 248, 0.92);
+  border-radius: 16px;
+  box-shadow: 0 0 0 999px rgba(15, 23, 42, 0.42);
+  pointer-events: none;
+}
+
+/* Question Countdown Timer */
+.timer-pill {
+  font-size: 1.15rem;
+  color: var(--text);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  padding: 3px 12px;
+  border-radius: 999px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+}
+
+.timer-pill.warning {
+  background: rgba(250, 204, 21, 0.24);
+  border-color: #eab308;
+  color: var(--text);
+}
+
+.timer-pill.danger {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+  color: var(--wrong);
+  animation: timerPulse 0.65s ease-in-out infinite;
+}
+
+@keyframes timerPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.08);
+  }
+}
+
+.timer-bar-wrap {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.25);
+  overflow: hidden;
+  border: 1px solid var(--border);
+}
+
+.timer-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #22c55e, #38bdf8);
+  transition: width 0.1s linear, background-color 0.25s ease;
+}
+
+.timer-bar-fill.warning {
+  background: linear-gradient(90deg, #f59e0b, #facc15);
+}
+
+.timer-bar-fill.danger {
+  background: linear-gradient(90deg, #ef4444, #f97316);
+}
+
+/* Final Round 2x Double Points Banner & Streak Badges */
+.final-round-banner {
+  padding: 7px 20px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.94), rgba(245, 158, 11, 0.94));
+  color: #1e1b08;
+  border: 2px solid #fef08a;
+  font-size: 1.35rem;
+  letter-spacing: 0.05em;
+  text-align: center;
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.55);
+  animation: fadeSlideUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.round-bonus-tags {
+  display: flex;
   flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.bonus-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 1.1rem;
+  letter-spacing: 0.03em;
+}
+
+.bonus-chip.double {
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.92), rgba(245, 158, 11, 0.92));
+  color: #1e1b08;
+  border: 1px solid #fef08a;
+}
+
+.bonus-chip.streak {
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(249, 115, 22, 0.78);
+  color: var(--text);
+}
+
+.streak-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 1.02rem;
+  background: rgba(249, 115, 22, 0.22);
+  border: 1px solid rgba(249, 115, 22, 0.72);
+  color: var(--text);
+  flex-shrink: 0;
 }
 
 .room-code-value {
@@ -2500,13 +2711,25 @@ body.tv-host-mode .round-lb-delta {
 
   .counter,
   .score-pill,
-  .answered-pill {
+  .answered-pill,
+  .timer-pill {
     font-size: 1.12rem;
   }
 
   .score-pill,
-  .answered-pill {
+  .answered-pill,
+  .timer-pill {
     padding: 2px 9px;
+  }
+
+  .final-round-banner {
+    font-size: 1.12rem;
+    padding: 6px 14px;
+  }
+
+  .lobby-qr-box {
+    width: 118px;
+    height: 118px;
   }
 
   .modal-card {

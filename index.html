@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Jersey+15&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=26" />
+  <link rel="stylesheet" href="styles.css?v=27" />
 </head>
 <body data-theme="snow">
   <div class="bg-layer" aria-hidden="true">
@@ -140,6 +140,17 @@
           />
         </div>
 
+        <label class="question-setting-row tv-toggle-row" for="solo-timer-toggle">
+          <span class="tv-toggle-text">
+            <span class="field-label">⏱️ 20s Question Timer</span>
+            <span class="max-hint">20 seconds per question</span>
+          </span>
+          <span class="switch">
+            <input id="solo-timer-toggle" type="checkbox" checked />
+            <span class="switch-slider" aria-hidden="true"></span>
+          </span>
+        </label>
+
         <button id="start-btn" class="btn btn-primary btn-lg" type="button">
           ⛄ Start Quiz
         </button>
@@ -163,7 +174,7 @@
           />
         </div>
 
-        <div class="mp-join-row">
+        <div class="mp-join-stack">
           <div class="field-group">
             <label class="field-label" for="room-code-input">🔑 Room Code</label>
             <input
@@ -175,9 +186,14 @@
               autocomplete="off"
             />
           </div>
-          <button id="join-room-btn" class="btn btn-primary" type="button">
-            🚪 Join Room
-          </button>
+          <div class="mp-join-actions">
+            <button id="join-room-btn" class="btn btn-primary" type="button">
+              🚪 Join Room
+            </button>
+            <button id="scan-qr-btn" class="btn btn-secondary" type="button" title="Scan a room QR code with your camera">
+              📷 Scan QR
+            </button>
+          </div>
         </div>
 
         <div class="mp-or">or start your own room</div>
@@ -198,11 +214,17 @@
       </div>
 
       <div class="room-code-card">
-        <div class="room-code-row">
-          <strong id="lobby-room-code" class="room-code-value">-----</strong>
-          <button id="copy-code-btn" class="btn btn-secondary btn-sm" type="button">
-            📋 Copy Link
-          </button>
+        <div class="room-code-main">
+          <div class="room-code-row">
+            <strong id="lobby-room-code" class="room-code-value">-----</strong>
+            <button id="copy-code-btn" class="btn btn-secondary btn-sm" type="button">
+              📋 Copy Link
+            </button>
+          </div>
+          <div id="lobby-qr-wrap" class="lobby-qr-wrap hidden">
+            <div id="lobby-qr-box" class="lobby-qr-box" aria-label="Room QR Code"></div>
+            <span class="qr-caption">📷 Scan to Join</span>
+          </div>
         </div>
       </div>
 
@@ -256,6 +278,19 @@
         <strong id="lobby-question-display" class="question-count-badge hidden">5</strong>
       </div>
 
+      <!-- Host-Editable 20s Question Timer -->
+      <label id="lobby-timer-row" class="question-setting-row tv-toggle-row" for="lobby-timer-toggle">
+        <span class="tv-toggle-text">
+          <span class="field-label">⏱️ 20s Question Timer</span>
+          <span class="max-hint">Auto-reveals when the 20s countdown ends</span>
+        </span>
+        <span id="lobby-timer-switch" class="switch hidden">
+          <input id="lobby-timer-toggle" type="checkbox" checked />
+          <span class="switch-slider" aria-hidden="true"></span>
+        </span>
+        <strong id="lobby-timer-display" class="question-count-badge hidden">⏱️ 20s</strong>
+      </label>
+
       <!-- TV Mode Toggle (visible to host only) -->
       <label id="lobby-tv-toggle-row" class="question-setting-row tv-toggle-row hidden" for="lobby-tv-mode-toggle">
         <span class="tv-toggle-text">
@@ -295,15 +330,24 @@
         <div class="progress-track" aria-hidden="true">
           <div id="progress-fill" class="progress-fill"></div>
         </div>
+        <span id="timer-pill" class="timer-pill hidden" aria-live="off">⏱️ 20s</span>
         <span id="answered-counter" class="answered-pill hidden" aria-live="polite">👥 0/0</span>
         <span id="score-counter" class="score-pill">⭐ Score: 0</span>
       </header>
+
+      <!-- Countdown Timer Bar -->
+      <div id="timer-bar-wrap" class="timer-bar-wrap hidden" aria-hidden="true">
+        <div id="timer-bar-fill" class="timer-bar-fill"></div>
+      </div>
 
       <!-- Live Multiplayer Score Strip (shown for normal multiplayer players) -->
       <div id="mp-live-bar" class="mp-live-bar hidden" aria-label="Room players"></div>
 
       <div class="quiz-body">
         <div id="question-stage" class="question-stage">
+          <div id="final-round-banner" class="final-round-banner hidden" role="status">
+            ✨ FINAL ROUND • 2× DOUBLE POINTS! ✨
+          </div>
           <div class="question-banner">
             <img
               class="question-banner-img"
@@ -351,6 +395,7 @@
       </div>
 
       <div id="round-verdict-banner" class="round-verdict-banner">
+        <div id="round-bonus-tags" class="round-bonus-tags hidden"></div>
         <h2 id="round-verdict-title" class="round-verdict-title">🎉 Correct!</h2>
         <p id="round-correct-answer" class="round-correct-answer"></p>
         <p id="round-verdict-detail" class="round-verdict-detail hidden"></p>
@@ -435,11 +480,30 @@
     </div>
   </div>
 
+  <!-- QR Code Scanner Modal -->
+  <div id="qr-scanner-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qr-modal-title">
+    <div class="modal-card qr-modal-card">
+      <h2 id="qr-modal-title" class="modal-title">📷 Scan Room QR Code</h2>
+      <div class="qr-video-frame">
+        <video id="qr-video" class="qr-video" playsinline autoplay muted></video>
+        <div class="qr-reticle" aria-hidden="true"></div>
+      </div>
+      <p id="qr-scanner-status" class="modal-desc">Point your camera at the room QR code...</p>
+      <div class="modal-actions">
+        <button id="close-qr-scanner-btn" class="btn btn-secondary" type="button">
+          Cancel
+        </button>
+      </div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
   <script src="questions.js?v=5"></script>
   <script src="maths-questions.js?v=1"></script>
-  <script src="multiplayer.js?v=16"></script>
-  <script src="app.js?v=31"></script>
+  <script src="multiplayer.js?v=17"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>

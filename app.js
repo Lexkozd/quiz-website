@@ -33,15 +33,17 @@
   const soloPanel = document.getElementById("solo-panel");
   const soloQuestionCountInput = document.getElementById("solo-question-count");
   const soloQuestionMaxEl = document.getElementById("solo-question-max");
+  const soloTimerToggle = document.getElementById("solo-timer-toggle");
   const startBtn = document.getElementById("start-btn");
   const mpPanel = document.getElementById("mp-panel");
   const playerNameInput = document.getElementById("player-name-input");
   const roomCodeInput = document.getElementById("room-code-input");
   const joinRoomBtn = document.getElementById("join-room-btn");
+  const scanQrBtn = document.getElementById("scan-qr-btn");
   const createRoomBtn = document.getElementById("create-room-btn");
   const mpStatusEl = document.getElementById("mp-status");
 
-  // Global controls & Exit modal
+  // Global controls & Modals
   const exitBtn = document.getElementById("exit-btn");
   const musicToggleBtn = document.getElementById("music-toggle-btn");
   const musicIconEl = document.getElementById("music-icon");
@@ -50,16 +52,25 @@
   const exitModalDescEl = document.getElementById("exit-modal-desc");
   const stayBtn = document.getElementById("stay-btn");
   const confirmLeaveBtn = document.getElementById("confirm-leave-btn");
+  const qrScannerModal = document.getElementById("qr-scanner-modal");
+  const qrVideoEl = document.getElementById("qr-video");
+  const qrScannerStatusEl = document.getElementById("qr-scanner-status");
+  const closeQrScannerBtn = document.getElementById("close-qr-scanner-btn");
 
   // Lobby screen elements
   const lobbyRoleBadgeEl = document.getElementById("lobby-role-badge");
   const lobbyRoomCodeEl = document.getElementById("lobby-room-code");
   const copyCodeBtn = document.getElementById("copy-code-btn");
+  const lobbyQrWrapEl = document.getElementById("lobby-qr-wrap");
+  const lobbyQrBoxEl = document.getElementById("lobby-qr-box");
   const lobbyCategoryPickerEl = document.getElementById("lobby-category-picker");
   const lobbyCategoryDisplayEl = document.getElementById("lobby-category-display");
   const lobbyQuestionCountInput = document.getElementById("lobby-question-count");
   const lobbyQuestionMaxEl = document.getElementById("lobby-question-max");
   const lobbyQuestionDisplayEl = document.getElementById("lobby-question-display");
+  const lobbyTimerSwitchEl = document.getElementById("lobby-timer-switch");
+  const lobbyTimerToggle = document.getElementById("lobby-timer-toggle");
+  const lobbyTimerDisplayEl = document.getElementById("lobby-timer-display");
   const lobbyTvToggleRow = document.getElementById("lobby-tv-toggle-row");
   const lobbyTvModeToggle = document.getElementById("lobby-tv-mode-toggle");
   const lobbyPlayerCountEl = document.getElementById("lobby-player-count");
@@ -70,11 +81,15 @@
 
   // Quiz screen elements
   const questionCounterEl = document.getElementById("question-counter");
+  const timerPillEl = document.getElementById("timer-pill");
+  const timerBarWrapEl = document.getElementById("timer-bar-wrap");
+  const timerBarFillEl = document.getElementById("timer-bar-fill");
   const answeredCounterEl = document.getElementById("answered-counter");
   const scoreCounterEl = document.getElementById("score-counter");
   const progressFillEl = document.getElementById("progress-fill");
   const mpLiveBarEl = document.getElementById("mp-live-bar");
   const questionStageEl = document.getElementById("question-stage");
+  const finalRoundBannerEl = document.getElementById("final-round-banner");
   const questionTextEl = document.getElementById("question-text");
   const optionsListEl = document.getElementById("options-list");
   const feedbackBoxEl = document.getElementById("feedback-box");
@@ -91,6 +106,7 @@
   const roundBadgeEl = document.getElementById("round-badge");
   const roundPointsPillEl = document.getElementById("round-points-pill");
   const roundVerdictBannerEl = document.getElementById("round-verdict-banner");
+  const roundBonusTagsEl = document.getElementById("round-bonus-tags");
   const roundVerdictTitleEl = document.getElementById("round-verdict-title");
   const roundCorrectAnswerEl = document.getElementById("round-correct-answer");
   const roundVerdictDetailEl = document.getElementById("round-verdict-detail");
@@ -159,9 +175,11 @@
   let questionTransitionTimer = null;
   let questionMounted = true;
   let selectedCategories = ["winter"];
+  const QUESTION_TIMER_SECONDS = 20;
   let activeQuestions = QUIZ_CATALOG.winter.questions.slice();
   let currentIndex = 0;
   let score = 0;
+  let soloStreak = 0;
   let answered = false;
   let selectedAnswerIndex = null;
   let questionRevealed = false;
@@ -171,6 +189,259 @@
   let latestPlayers = [];
   let prevLeaderboardOrder = [];
   let roundSlideTimer = null;
+  let activeTimerSeconds = QUESTION_TIMER_SECONDS;
+  let questionTimerInterval = null;
+  let questionTimerEndsAt = 0;
+  let lastRevealFirstKey = null;
+
+  // QR scanner runtime state
+  let qrStream = null;
+  let qrScanTimer = null;
+  let qrScanCanvas = null;
+  let qrScanCtx = null;
+  let qrDetector = null;
+  let qrScanBusy = false;
+
+  function isFinalDoubleRound(index = currentIndex) {
+    return activeQuestions.length >= 2 && index === activeQuestions.length - 1;
+  }
+
+  function stopQuestionTimer(hideUi = false) {
+    if (questionTimerInterval) {
+      clearInterval(questionTimerInterval);
+      questionTimerInterval = null;
+    }
+    if (hideUi) {
+      timerPillEl.classList.add("hidden");
+      timerBarWrapEl.classList.add("hidden");
+    }
+  }
+
+  function startQuestionTimer(totalSeconds, remainingMsOverride = null) {
+    stopQuestionTimer(false);
+    const secs = Math.max(0, Number(totalSeconds) || 0);
+    if (secs <= 0) {
+      timerPillEl.classList.add("hidden");
+      timerBarWrapEl.classList.add("hidden");
+      return;
+    }
+
+    const fullMs = secs * 1000;
+    const initialRemMs =
+      remainingMsOverride !== null && remainingMsOverride > 0
+        ? Math.min(fullMs, remainingMsOverride)
+        : fullMs;
+    questionTimerEndsAt = Date.now() + initialRemMs;
+
+    timerPillEl.classList.remove("hidden", "warning", "danger");
+    timerBarWrapEl.classList.remove("hidden");
+    timerBarFillEl.classList.remove("warning", "danger");
+
+    const tick = () => {
+      const remMs = Math.max(0, questionTimerEndsAt - Date.now());
+      const remSecs = Math.ceil(remMs / 1000);
+      const pct = Math.max(0, Math.min(100, (remMs / fullMs) * 100));
+
+      timerPillEl.textContent = `⏱️ ${remSecs}s`;
+      timerBarFillEl.style.width = `${pct}%`;
+
+      const isDanger = remSecs <= 5;
+      const isWarning = !isDanger && remSecs <= 9;
+      timerPillEl.classList.toggle("danger", isDanger);
+      timerPillEl.classList.toggle("warning", isWarning);
+      timerBarFillEl.classList.toggle("danger", isDanger);
+      timerBarFillEl.classList.toggle("warning", isWarning);
+
+      if (remMs <= 0) {
+        stopQuestionTimer(false);
+        handleQuestionTimeout();
+      }
+    };
+
+    tick();
+    questionTimerInterval = setInterval(tick, 100);
+  }
+
+  function handleQuestionTimeout() {
+    if (activeScreen !== quizScreen || questionRevealed) return;
+    if (isMultiplayer) {
+      if (mp?.getState().isHost) {
+        const revealInfo = mp.hostRevealQuestion();
+        if (revealInfo) {
+          applyMultiplayerReveal(revealInfo);
+        }
+      } else {
+        // Lock out buttons while host's reveal packet arrives
+        const buttons = optionsListEl.querySelectorAll(".option-btn");
+        buttons.forEach((btn) => {
+          btn.disabled = true;
+        });
+        keyboardHintEl.textContent = "⏰ Time's up! Revealing round results...";
+      }
+      return;
+    }
+
+    if (!answered) {
+      handleSoloTimeout();
+    }
+  }
+
+  function renderLobbyQrCode(roomCode) {
+    if (!roomCode || typeof window.qrcode !== "function") {
+      lobbyQrWrapEl.classList.add("hidden");
+      lobbyQrBoxEl.innerHTML = "";
+      return;
+    }
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(getRoomUrl(roomCode));
+      qr.make();
+      lobbyQrBoxEl.innerHTML = qr.createSvgTag({ scalable: true, margin: 1 });
+      lobbyQrWrapEl.classList.remove("hidden");
+    } catch {
+      lobbyQrWrapEl.classList.add("hidden");
+      lobbyQrBoxEl.innerHTML = "";
+    }
+  }
+
+  function closeQrScanner() {
+    if (qrScanTimer) {
+      clearInterval(qrScanTimer);
+      qrScanTimer = null;
+    }
+    qrScanBusy = false;
+    if (qrStream) {
+      qrStream.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop errors.
+        }
+      });
+      qrStream = null;
+    }
+    if (qrVideoEl) {
+      qrVideoEl.srcObject = null;
+    }
+    qrScannerModal.classList.add("hidden");
+  }
+
+  function handleQrCodeDecoded(rawValue) {
+    const code = mp?.normalizeRoomCode?.(rawValue) || "";
+    if (code.length < 4) return false;
+
+    closeQrScanner();
+    roomCodeInput.value = code;
+    if (playerNameInput.value.trim()) {
+      setMpStatus(mpStatusEl, `📷 Scanned room ${code}! Joining...`, "ok");
+      handleJoinRoom();
+    } else {
+      setMpStatus(mpStatusEl, `📷 Scanned room ${code}! Enter your name to join.`, "ok");
+      playerNameInput.focus();
+    }
+    return true;
+  }
+
+  async function openQrScanner() {
+    if (!navigator.mediaDevices || typeof navigator.mediaDevices.getUserMedia !== "function") {
+      setMpStatus(
+        mpStatusEl,
+        "Camera scanning isn't supported in this browser. Type the room code instead.",
+        "error"
+      );
+      return;
+    }
+
+    qrScannerModal.classList.remove("hidden");
+    qrScannerStatusEl.textContent = "Starting camera...";
+
+    try {
+      qrStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false
+      });
+    } catch (err) {
+      closeQrScanner();
+      const denied = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      setMpStatus(
+        mpStatusEl,
+        denied
+          ? "Camera permission was denied. Allow camera access or type the room code."
+          : "No camera was found on this device. Type the room code instead.",
+        "error"
+      );
+      return;
+    }
+
+    // In case the user closed the modal while permission prompt was open
+    if (qrScannerModal.classList.contains("hidden")) {
+      closeQrScanner();
+      return;
+    }
+
+    qrVideoEl.srcObject = qrStream;
+    try {
+      await qrVideoEl.play();
+    } catch {
+      // Autoplay handled by playsinline/muted attributes.
+    }
+
+    qrScannerStatusEl.textContent = "Point your camera at the room QR code...";
+
+    if (!qrDetector && typeof window.BarcodeDetector === "function") {
+      try {
+        qrDetector = new window.BarcodeDetector({ formats: ["qr_code"] });
+      } catch {
+        qrDetector = null;
+      }
+    }
+
+    qrScanTimer = setInterval(async () => {
+      if (qrScanBusy || !qrStream || qrVideoEl.readyState < 2) return;
+      const vw = qrVideoEl.videoWidth;
+      const vh = qrVideoEl.videoHeight;
+      if (!vw || !vh) return;
+      qrScanBusy = true;
+
+      try {
+        if (qrDetector) {
+          const codes = await qrDetector.detect(qrVideoEl);
+          if (codes && codes.length > 0 && codes[0].rawValue) {
+            if (handleQrCodeDecoded(codes[0].rawValue)) return;
+          }
+        } else if (typeof window.jsQR === "function") {
+          if (!qrScanCanvas) {
+            qrScanCanvas = document.createElement("canvas");
+            qrScanCtx = qrScanCanvas.getContext("2d", { willReadFrequently: true });
+          }
+          const scale = Math.min(1, 640 / Math.max(vw, vh));
+          const w = Math.max(1, Math.round(vw * scale));
+          const h = Math.max(1, Math.round(vh * scale));
+          if (qrScanCanvas.width !== w || qrScanCanvas.height !== h) {
+            qrScanCanvas.width = w;
+            qrScanCanvas.height = h;
+          }
+          qrScanCtx.drawImage(qrVideoEl, 0, 0, w, h);
+          const imgData = qrScanCtx.getImageData(0, 0, w, h);
+          const found = window.jsQR(imgData.data, w, h, { inversionAttempts: "dontInvert" });
+          if (found && found.data) {
+            if (handleQrCodeDecoded(found.data)) return;
+          }
+        }
+      } catch {
+        // Ignore transient frame decode errors.
+      } finally {
+        qrScanBusy = false;
+      }
+    }, 150);
+  }
+
+  window.addEventListener("beforeunload", closeQrScanner);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && !qrScannerModal.classList.contains("hidden")) {
+      closeQrScanner();
+    }
+  });
 
   function clearRoundSlideTimer() {
     if (roundSlideTimer) {
@@ -600,6 +871,9 @@
   function showScreen(screenToShow) {
     const isQuiz = screenToShow === quizScreen;
     const isRoundResult = screenToShow === roundResultScreen;
+    if (!isQuiz) {
+      stopQuestionTimer(true);
+    }
     document.body.classList.toggle("bg-blurred", isQuiz || isRoundResult);
     document.body.classList.toggle("quiz-mode", isQuiz);
     document.body.classList.toggle("round-result-mode", isRoundResult);
@@ -700,7 +974,8 @@
         const left = document.createElement("span");
         left.className = "tv-score-left";
         const rank = medals[idx] || `#${idx + 1}`;
-        left.textContent = `${rank} ${player.name}`;
+        const streakTag = (player.streak || 0) >= 3 ? ` 🔥${player.streak}` : "";
+        left.textContent = `${rank} ${player.name}${streakTag}`;
 
         const right = document.createElement("span");
         right.className = "tv-score-right";
@@ -911,6 +1186,14 @@
     left.appendChild(rankEl);
     left.appendChild(nameEl);
 
+    if (showRoundGain && (player.streak || 0) >= 3) {
+      const streakEl = document.createElement("span");
+      streakEl.className = "streak-badge";
+      streakEl.textContent = `🔥 ${player.streak}`;
+      streakEl.title = `${player.streak} correct in a row!`;
+      left.appendChild(streakEl);
+    }
+
     if (shift && shift !== 0) {
       const shiftEl = document.createElement("span");
       shiftEl.className = `round-lb-shift ${shift > 0 ? "up" : "down"}`;
@@ -924,8 +1207,11 @@
     const gained = Number(player.lastPoints) || 0;
     if (showRoundGain && gained > 0) {
       const deltaEl = document.createElement("span");
-      deltaEl.className = `round-lb-delta ${gained >= 2 ? "bonus" : "gain"}`;
-      deltaEl.textContent = gained >= 2 ? `+${gained} ⚡` : `+${gained}`;
+      const isFirst = lastRevealFirstKey && player.key === lastRevealFirstKey;
+      const isBonus = gained >= 2 || isFirst || Boolean(player.lastStreakBonus);
+      deltaEl.className = `round-lb-delta ${isBonus ? "bonus" : "gain"}`;
+      const badges = `${isFirst ? " ⚡" : ""}${player.lastStreakBonus ? " 🔥" : ""}`;
+      deltaEl.textContent = `+${gained}${badges}`;
       right.appendChild(deltaEl);
     }
 
@@ -1063,7 +1349,8 @@
       const left = document.createElement("span");
       const rank = medals[idx] || `#${idx + 1}`;
       const youTag = isMe ? " (You)" : "";
-      left.textContent = `${rank} ${player.name}${youTag}`;
+      const streakTag = (player.streak || 0) >= 3 ? ` 🔥${player.streak}` : "";
+      left.textContent = `${rank} ${player.name}${youTag}${streakTag}`;
 
       const right = document.createElement("strong");
       right.textContent = `⭐ ${player.score} ${player.score === 1 ? "pt" : "pts"}`;
@@ -1089,10 +1376,13 @@
     applyQuestionOrder(randomOrder);
     currentIndex = 0;
     score = 0;
+    soloStreak = 0;
     answered = false;
     selectedAnswerIndex = null;
     questionRevealed = false;
     pendingRevealInfo = null;
+    lastRevealFirstKey = null;
+    activeTimerSeconds = soloTimerToggle.checked ? QUESTION_TIMER_SECONDS : 0;
     userAnswers = [];
     document.title = getSelectedTitle();
     showScreen(quizScreen);
@@ -1177,6 +1467,7 @@
       scoreCounterEl.textContent = tvActive ? "📺 TV Mode" : `⭐ Score: ${score}`;
       updateAnsweredCounterUi(latestPlayers);
       progressFillEl.style.width = `${(currentIndex / activeQuestions.length) * 100}%`;
+      finalRoundBannerEl.classList.toggle("hidden", !isFinalDoubleRound(currentIndex));
       questionTextEl.textContent = current.question;
       questionTextEl.classList.toggle("is-long-question", current.question.length > 72);
 
@@ -1272,6 +1563,14 @@
         // If all connected players answered during transition, reveal now
         checkMultiplayerAllAnswered();
       }
+
+      if (!questionRevealed) {
+        const remOverride =
+          isMultiplayer && restoredRevealState?.remainingTimerMs > 0
+            ? restoredRevealState.remainingTimerMs
+            : null;
+        startQuestionTimer(activeTimerSeconds, remOverride);
+      }
     };
 
     if (withFadeOut) {
@@ -1323,6 +1622,7 @@
     const current = activeQuestions[currentIndex];
     if (!current) return;
 
+    stopQuestionTimer(false);
     questionRevealed = true;
     if (Array.isArray(revealInfo?.players)) {
       latestPlayers = revealInfo.players;
@@ -1363,31 +1663,70 @@
 
     const firstKey = revealInfo?.firstCorrectKey || null;
     const firstName = revealInfo?.firstCorrectName || "";
+    lastRevealFirstKey = firstKey;
+    const isDouble = Boolean(revealInfo?.isDoublePoints) || isFinalDoubleRound(currentIndex);
     const baseExplanation = current.explanation || "";
     const correctOptionText = current.options[current.answerIndex];
 
-    let gotBonus = false;
+    let gotFirst = false;
+    let gotStreakBonus = false;
+    let myStreak = 0;
     let earned = 0;
 
     if (!tvActive) {
       scoreCounterEl.textContent = `⭐ Score: ${score}`;
-      gotBonus = isCorrect && ((firstKey && firstKey === myKey) || me?.lastPoints === 2);
-      earned = !didAnswer || !isCorrect ? 0 : gotBonus ? 2 : 1;
+      gotFirst = isCorrect && Boolean(firstKey && firstKey === myKey);
+      myStreak = me ? Number(me.streak) || 0 : 0;
+      gotStreakBonus = isCorrect && Boolean(me?.lastStreakBonus);
+      if (me && typeof me.lastPoints === "number") {
+        earned = Number(me.lastPoints) || 0;
+      } else if (didAnswer && isCorrect) {
+        const base = 1 + (gotFirst ? 1 : 0) + (gotStreakBonus ? 1 : 0);
+        earned = isDouble ? base * 2 : base;
+      }
 
       if (didAnswer && userAnswers.length > 0) {
         const lastEntry = userAnswers[userAnswers.length - 1];
         if (lastEntry && lastEntry.question === current.question) {
           lastEntry.pointsEarned = earned;
+          lastEntry.gotFirstBonus = gotFirst;
+          lastEntry.gotStreakBonus = gotStreakBonus;
+          lastEntry.doubleRound = isDouble;
         }
       }
     }
 
     // Populate the dedicated between-round screen (verdict + large-scale leaderboard)
-    roundBadgeEl.textContent = `Round ${currentIndex + 1} of ${activeQuestions.length}`;
+    roundBadgeEl.textContent = isDouble
+      ? `✨ Final Round (${currentIndex + 1} of ${activeQuestions.length})`
+      : `Round ${currentIndex + 1} of ${activeQuestions.length}`;
+
+    // Bonus chips (Final Round 2x and Streak Bonus)
+    roundBonusTagsEl.innerHTML = "";
+    if (isDouble) {
+      const doubleChip = document.createElement("span");
+      doubleChip.className = "bonus-chip double";
+      doubleChip.textContent = "✨ FINAL ROUND • 2× POINTS";
+      roundBonusTagsEl.appendChild(doubleChip);
+    }
+    if (!tvActive && gotStreakBonus) {
+      const streakChip = document.createElement("span");
+      streakChip.className = "bonus-chip streak";
+      streakChip.textContent = `🔥 ${myStreak}x Answer Streak Bonus!`;
+      roundBonusTagsEl.appendChild(streakChip);
+    }
+    roundBonusTagsEl.classList.toggle("hidden", roundBonusTagsEl.children.length === 0);
+
+    const firstPlayer = firstKey ? latestPlayers.find((p) => p.key === firstKey) : null;
+    const firstPtsLabel = firstPlayer?.lastPoints
+      ? `+${firstPlayer.lastPoints} pts`
+      : isDouble
+        ? "+4 pts"
+        : "+2 pts";
 
     if (tvActive) {
       roundPointsPillEl.classList.add("hidden");
-      roundVerdictBannerEl.className = "round-verdict-banner tv-reveal";
+      roundVerdictBannerEl.className = `round-verdict-banner tv-reveal${isDouble ? " bonus" : ""}`;
       roundVerdictTitleEl.textContent = correctOptionText;
       roundCorrectAnswerEl.textContent = current.question;
       if (baseExplanation) {
@@ -1397,7 +1736,7 @@
         roundVerdictDetailEl.classList.add("hidden");
       }
       if (firstName) {
-        roundFastestCalloutEl.textContent = `⚡ First Correct (+2 pts): ${firstName}`;
+        roundFastestCalloutEl.textContent = `⚡ First Correct (${firstPtsLabel}): ${firstName}`;
         roundFastestCalloutEl.classList.remove("hidden");
       } else {
         roundFastestCalloutEl.textContent = "❄️ Nobody got this one right!";
@@ -1405,23 +1744,26 @@
       }
     } else {
       roundPointsPillEl.classList.remove("hidden");
+      const ptsSuffix = `${gotFirst ? " ⚡" : ""}${gotStreakBonus ? " 🔥" : ""}`;
+      const ptsText = `+${earned} ${earned === 1 ? "pt" : "pts"}${ptsSuffix}`;
+
       if (!didAnswer) {
         roundPointsPillEl.className = "round-points-pill wrong";
         roundPointsPillEl.textContent = "+0 pts";
         roundVerdictBannerEl.className = "round-verdict-banner wrong";
-        roundVerdictTitleEl.textContent = "⏰ No Answer";
+        roundVerdictTitleEl.textContent = "⏰ Time's Up!";
         roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
-      } else if (gotBonus) {
+      } else if (gotFirst) {
         roundPointsPillEl.className = "round-points-pill bonus";
-        roundPointsPillEl.textContent = "+2 pts ⚡";
+        roundPointsPillEl.textContent = ptsText;
         roundVerdictBannerEl.className = "round-verdict-banner correct bonus";
         roundVerdictTitleEl.textContent = "⚡ First Correct!";
         roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
       } else if (isCorrect) {
-        roundPointsPillEl.className = "round-points-pill correct";
-        roundPointsPillEl.textContent = "+1 pt";
-        roundVerdictBannerEl.className = "round-verdict-banner correct";
-        roundVerdictTitleEl.textContent = "🎉 You Got It Right!";
+        roundPointsPillEl.className = `round-points-pill ${earned >= 2 ? "bonus" : "correct"}`;
+        roundPointsPillEl.textContent = ptsText;
+        roundVerdictBannerEl.className = `round-verdict-banner correct${earned >= 2 ? " bonus" : ""}`;
+        roundVerdictTitleEl.textContent = gotStreakBonus ? "🔥 On Fire!" : "🎉 You Got It Right!";
         roundCorrectAnswerEl.textContent = `Correct Answer: ${correctOptionText}`;
       } else {
         roundPointsPillEl.className = "round-points-pill wrong";
@@ -1438,11 +1780,11 @@
         roundVerdictDetailEl.classList.add("hidden");
       }
 
-      if (gotBonus) {
-        roundFastestCalloutEl.textContent = "⚡ Speed Bonus! You were first to get it right (+2 pts)";
+      if (gotFirst) {
+        roundFastestCalloutEl.textContent = `⚡ Speed Bonus! You were first to answer right (${ptsText})`;
         roundFastestCalloutEl.classList.remove("hidden");
       } else if (firstName) {
-        roundFastestCalloutEl.textContent = `⚡ Fastest (+2 pts): ${firstName}`;
+        roundFastestCalloutEl.textContent = `⚡ Fastest (${firstPtsLabel}): ${firstName}`;
         roundFastestCalloutEl.classList.remove("hidden");
       } else {
         roundFastestCalloutEl.classList.add("hidden");
@@ -1468,8 +1810,49 @@
     showScreen(roundResultScreen);
   }
 
+  // Solo timeout handler
+  function handleSoloTimeout() {
+    answered = true;
+    selectedAnswerIndex = null;
+    questionRevealed = true;
+    soloStreak = 0;
+    const current = activeQuestions[currentIndex];
+    if (!current) return;
+
+    userAnswers.push({
+      question: current.question,
+      selectedText: "No answer (timed out)",
+      correctText: current.options[current.answerIndex],
+      isCorrect: false,
+      timedOut: true,
+      pointsEarned: 0
+    });
+
+    progressFillEl.style.width = `${((currentIndex + 1) / activeQuestions.length) * 100}%`;
+    const buttons = optionsListEl.querySelectorAll(".option-btn");
+    buttons.forEach((btn, idx) => {
+      btn.disabled = true;
+      if (idx === current.answerIndex) {
+        btn.classList.add("correct");
+      } else {
+        btn.classList.add("dimmed");
+      }
+    });
+
+    feedbackBoxEl.className = "feedback-box wrong";
+    feedbackTitleEl.textContent = "⏰ Time's Up! (+0 pts)";
+    feedbackExplanationEl.textContent =
+      current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
+
+    nextBtn.textContent =
+      currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+    nextBtn.classList.remove("hidden");
+    keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
+  }
+
   // Solo immediate answer reveal
-  function revealAnswerState(selectedIndex) {
+  function revealAnswerState(selectedIndex, soloInfo = null) {
+    stopQuestionTimer(false);
     answered = true;
     selectedAnswerIndex = selectedIndex;
     questionRevealed = true;
@@ -1491,8 +1874,20 @@
       }
     });
 
-    feedbackBoxEl.className = `feedback-box ${isCorrect ? "correct" : "wrong"}`;
-    feedbackTitleEl.textContent = isCorrect ? "🎉 Correct!" : "❄️ Not quite!";
+    const gained = soloInfo?.pointsEarned || (isCorrect ? 1 : 0);
+    const hasBonus = isCorrect && gained >= 2;
+    feedbackBoxEl.className = `feedback-box ${isCorrect ? (hasBonus ? "correct bonus" : "correct") : "wrong"}`;
+    if (isCorrect) {
+      const extras = [];
+      if (soloInfo?.gotStreakBonus) extras.push(`🔥 ${soloStreak}x Streak`);
+      if (soloInfo?.doubleRound) extras.push("✨ 2× Final Round");
+      feedbackTitleEl.textContent =
+        extras.length > 0
+          ? `🎉 Correct! (+${gained} pts • ${extras.join(" • ")})`
+          : "🎉 Correct! (+1 pt)";
+    } else {
+      feedbackTitleEl.textContent = "❄️ Not quite! (+0 pts)";
+    }
     feedbackExplanationEl.textContent =
       current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
 
@@ -1528,10 +1923,22 @@
       return;
     }
 
+    let pointsEarned = 0;
+    let gotStreakBonus = false;
+    const doubleRound = isFinalDoubleRound(currentIndex);
     if (isCorrect) {
-      score += 1;
+      soloStreak += 1;
+      gotStreakBonus = soloStreak >= 3;
+      const base = 1 + (gotStreakBonus ? 1 : 0);
+      pointsEarned = doubleRound ? base * 2 : base;
+      score += pointsEarned;
+    } else {
+      soloStreak = 0;
     }
-    revealAnswerState(selectedIndex);
+    answerRecord.pointsEarned = pointsEarned;
+    answerRecord.gotStreakBonus = gotStreakBonus;
+    answerRecord.doubleRound = doubleRound;
+    revealAnswerState(selectedIndex, { pointsEarned, gotStreakBonus, doubleRound });
   }
 
   function nextQuestion() {
@@ -1597,19 +2004,23 @@
 
     const tvActive = isTvHost();
     const total = activeQuestions.length || 1;
+    const correctCount = userAnswers.filter((a) => a.isCorrect).length;
+    const accuracyPercent = Math.round((correctCount / total) * 100);
     if (isMultiplayer && !tvActive) {
       const myKey = mp?.getState().playerKey;
       const me = latestPlayers.find((p) => p.key === myKey);
       if (me) score = Number(me.score) || 0;
-      const correctCount = userAnswers.filter((a) => a.isCorrect).length;
-      const accuracyPercent = Math.round((correctCount / total) * 100);
       resultPercentageEl.textContent = `${score} ${score === 1 ? "pt" : "pts"}`;
       resultFractionEl.textContent = `${correctCount} / ${activeQuestions.length} right`;
       resultMessageEl.textContent = getResultMessage(accuracyPercent);
+    } else if (!tvActive && score > correctCount) {
+      resultPercentageEl.textContent = `${score} pts`;
+      resultFractionEl.textContent = `${correctCount} / ${activeQuestions.length} right`;
+      resultMessageEl.textContent = getResultMessage(accuracyPercent);
     } else {
-      const percent = Math.round((score / total) * 100);
+      const percent = Math.round((correctCount / total) * 100);
       resultPercentageEl.textContent = `${percent}%`;
-      resultFractionEl.textContent = `${score} / ${activeQuestions.length}`;
+      resultFractionEl.textContent = `${correctCount} / ${activeQuestions.length}`;
       resultMessageEl.textContent = getResultMessage(percent);
     }
 
@@ -1652,15 +2063,20 @@
       const metaEl = document.createElement("p");
       metaEl.className = "review-meta";
       if (entry.isCorrect) {
-        if (isMultiplayer && entry.pointsEarned === 2) {
-          metaEl.textContent = `⚡ First! +2 pts • ✅ Your answer: ${entry.selectedText}`;
-        } else if (isMultiplayer && entry.pointsEarned === 1) {
-          metaEl.textContent = `✅ +1 pt • Your answer: ${entry.selectedText}`;
-        } else {
-          metaEl.textContent = `✅ Your answer: ${entry.selectedText}`;
-        }
+        const tags = [];
+        if (entry.gotFirstBonus) tags.push("⚡ First");
+        if (entry.gotStreakBonus) tags.push("🔥 Streak");
+        if (entry.doubleRound) tags.push("✨ 2×");
+        const pts = Number(entry.pointsEarned) || 1;
+        const ptsStr = `+${pts} ${pts === 1 ? "pt" : "pts"}`;
+        metaEl.textContent =
+          tags.length > 0
+            ? `${tags.join(" • ")} (${ptsStr}) • Your answer: ${entry.selectedText}`
+            : `✅ ${ptsStr} • Your answer: ${entry.selectedText}`;
+      } else if (entry.timedOut) {
+        metaEl.textContent = `⏰ Timed out • Correct: ${entry.correctText}`;
       } else {
-        metaEl.textContent = `❌ Your answer: ${entry.selectedText} • ✅ Correct: ${entry.correctText}`;
+        metaEl.textContent = `❌ Your answer: ${entry.selectedText} • Correct: ${entry.correctText}`;
       }
 
       item.appendChild(qEl);
@@ -1678,16 +2094,26 @@
     }
   }
 
-  function enterLobby(roomCode, isHost, players, totalCount, quizCategories) {
+  function enterLobby(
+    roomCode,
+    isHost,
+    players,
+    totalCount,
+    quizCategories,
+    timerSeconds = activeTimerSeconds
+  ) {
     clearRoundSlideTimer();
+    stopQuestionTimer(true);
     prevLeaderboardOrder = [];
     isMultiplayer = true;
+    activeTimerSeconds = Math.max(0, Number(timerSeconds) || 0);
     if (quizCategories) {
       setQuizCategories(quizCategories, false);
     }
     const pool = getCurrentPool();
     const count = applyQuestionCount(totalCount || getDefaultQuestionCount(), selectedCategories);
     lobbyRoomCodeEl.textContent = roomCode;
+    renderLobbyQrCode(roomCode);
     setBrowserRoomUrl(roomCode);
     hostStartBtn.classList.toggle("hidden", !isHost);
     guestWaitMsgEl.classList.toggle("hidden", isHost);
@@ -1701,6 +2127,12 @@
     lobbyQuestionCountInput.max = String(Math.max(1, pool.length));
     lobbyQuestionCountInput.value = String(count);
     lobbyQuestionDisplayEl.textContent = String(count);
+
+    lobbyTimerSwitchEl.classList.toggle("hidden", !isHost);
+    lobbyTimerDisplayEl.classList.toggle("hidden", isHost);
+    lobbyTimerToggle.disabled = !isHost;
+    lobbyTimerToggle.checked = activeTimerSeconds > 0;
+    lobbyTimerDisplayEl.textContent = activeTimerSeconds > 0 ? `⏱️ ${activeTimerSeconds}s` : "Off";
 
     syncTvHostUi();
     renderPlayers(players);
@@ -1720,6 +2152,7 @@
 
     const initialCategories = [...selectedCategories];
     const initialCount = getDefaultQuestionCount(initialCategories);
+    const initialTimer = QUESTION_TIMER_SECONDS;
     mp.createRoom(
       hostName,
       {
@@ -1733,9 +2166,10 @@
           setMpStatus(mpStatusEl, "");
           mp.hostSetSettings({
             totalQuestions: initialCount,
-            quizCategories: initialCategories
+            quizCategories: initialCategories,
+            timerSeconds: initialTimer
           });
-          enterLobby(code, true, players, initialCount, initialCategories);
+          enterLobby(code, true, players, initialCount, initialCategories, initialTimer);
         },
         onPlayersUpdated: (players) => renderPlayers(players)
       },
@@ -1785,6 +2219,9 @@
         if (quizCategories) {
           setQuizCategories(quizCategories, false);
         }
+        if (typeof revealState?.timerSeconds === "number") {
+          activeTimerSeconds = Math.max(0, revealState.timerSeconds);
+        }
         const count = applyQuestionOrder(
           questionOrder,
           totalCount || getDefaultQuestionCount(),
@@ -1818,19 +2255,28 @@
         } else if (phase === "results") {
           showResults();
         } else {
-          enterLobby(roomCode, false, players, count, selectedCategories);
+          enterLobby(roomCode, false, players, count, selectedCategories, activeTimerSeconds);
         }
       },
       onPlayersUpdated: (players) => renderPlayers(players),
-      onSettingsUpdated: (totalCount, quizCategories) => {
+      onSettingsUpdated: (totalCount, quizCategories, timerSeconds) => {
         if (quizCategories) {
           setQuizCategories(quizCategories, false);
+        }
+        if (typeof timerSeconds === "number") {
+          activeTimerSeconds = Math.max(0, timerSeconds);
+          lobbyTimerToggle.checked = activeTimerSeconds > 0;
+          lobbyTimerDisplayEl.textContent =
+            activeTimerSeconds > 0 ? `⏱️ ${activeTimerSeconds}s` : "Off";
         }
         const count = applyQuestionCount(totalCount, selectedCategories);
         lobbyQuestionDisplayEl.textContent = String(count);
         lobbyCategoryDisplayEl.textContent = getSelectedLabel();
       },
-      onQuestion: (index, totalCount, questionOrder, quizCategories) =>
+      onQuestion: (index, totalCount, questionOrder, quizCategories, timerSeconds) => {
+        if (typeof timerSeconds === "number") {
+          activeTimerSeconds = Math.max(0, timerSeconds);
+        }
         openMultiplayerQuestion(
           index,
           activeScreen === quizScreen,
@@ -1838,7 +2284,8 @@
           null,
           questionOrder,
           quizCategories
-        ),
+        );
+      },
       onReveal: (revealInfo) => {
         if (!revealInfo) return;
         if (activeScreen === quizScreen && revealInfo.questionIndex === currentIndex) {
@@ -1853,7 +2300,7 @@
         renderPlayers(players);
         showResults();
       },
-      onReturnToLobby: (players, totalCount, quizCategories) => {
+      onReturnToLobby: (players, totalCount, quizCategories, timerSeconds) => {
         score = 0;
         userAnswers = [];
         enterLobby(
@@ -1861,11 +2308,13 @@
           false,
           players,
           totalCount || activeQuestions.length,
-          quizCategories || selectedCategories
+          quizCategories || selectedCategories,
+          typeof timerSeconds === "number" ? timerSeconds : activeTimerSeconds
         );
       },
       onHostDisconnected: () => {
         clearRoundSlideTimer();
+        stopQuestionTimer(true);
         prevLeaderboardOrder = [];
         stopHostMusic();
         isMultiplayer = false;
@@ -1907,6 +2356,8 @@
 
   function handleLeaveRoom() {
     clearRoundSlideTimer();
+    stopQuestionTimer(true);
+    closeQrScanner();
     prevLeaderboardOrder = [];
     closeExitModal();
     mp?.leaveRoom();
@@ -2020,6 +2471,21 @@
 
   createRoomBtn.addEventListener("click", () => handleCreateRoom(false));
   joinRoomBtn.addEventListener("click", handleJoinRoom);
+  scanQrBtn.addEventListener("click", openQrScanner);
+  closeQrScannerBtn.addEventListener("click", closeQrScanner);
+  qrScannerModal.addEventListener("click", (event) => {
+    if (event.target === qrScannerModal) {
+      closeQrScanner();
+    }
+  });
+
+  lobbyTimerToggle.addEventListener("change", () => {
+    if (!isMultiplayer || !mp.getState().isHost) return;
+    activeTimerSeconds = lobbyTimerToggle.checked ? QUESTION_TIMER_SECONDS : 0;
+    lobbyTimerDisplayEl.textContent =
+      activeTimerSeconds > 0 ? `⏱️ ${activeTimerSeconds}s` : "Off";
+    mp.hostSetSettings({ timerSeconds: activeTimerSeconds });
+  });
 
   lobbyTvModeToggle.addEventListener("change", () => {
     if (!isMultiplayer || !mp.getState().isHost) return;
@@ -2066,9 +2532,10 @@
   function startMultiplayerRound() {
     if (!mp.getState().isHost) return;
     const count = clampQuestionInput(lobbyQuestionCountInput);
+    activeTimerSeconds = lobbyTimerToggle.checked ? QUESTION_TIMER_SECONDS : 0;
     const randomOrder = buildRandomQuestionOrder(count, selectedCategories);
     applyQuestionOrder(randomOrder, count, selectedCategories);
-    mp.hostStartQuiz(randomOrder, selectedCategories);
+    mp.hostStartQuiz(randomOrder, selectedCategories, activeTimerSeconds);
     startHostMusic();
     openMultiplayerQuestion(0, false, count, null, randomOrder, selectedCategories);
   }
@@ -2114,7 +2581,8 @@
         true,
         mpState.players,
         mpState.totalQuestions || activeQuestions.length,
-        mpState.quizCategories || selectedCategories
+        mpState.quizCategories || selectedCategories,
+        typeof mpState.timerSeconds === "number" ? mpState.timerSeconds : activeTimerSeconds
       );
     } else {
       stopHostMusic();
@@ -2133,6 +2601,14 @@
   });
 
   document.addEventListener("keydown", (event) => {
+    if (!qrScannerModal.classList.contains("hidden")) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeQrScanner();
+      }
+      return;
+    }
+
     if (!exitModal.classList.contains("hidden")) {
       if (event.key === "Escape") {
         event.preventDefault();

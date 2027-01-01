@@ -52,10 +52,16 @@
     totalQuestions: 0,
     quizCategories: ["winter"],
     questionOrder: [],
+    timerSeconds: 20,
+    questionStartedAt: 0,
     questionRevealed: false,
     firstCorrectKey: null,
     firstCorrectName: ""
   };
+
+  function isFinalDoubleRound(qIndex = state.currentQuestionIndex) {
+    return state.totalQuestions >= 2 && qIndex === state.totalQuestions - 1;
+  }
 
   let connectTimer = null;
   let relayFallbackTimer = null;
@@ -117,9 +123,11 @@
       name: p.name,
       isHost: p.isHost,
       score: p.score,
+      streak: p.streak || 0,
       answered: p.answered,
       connected: p.connected,
-      lastPoints: p.lastPoints || 0
+      lastPoints: p.lastPoints || 0,
+      lastStreakBonus: Boolean(p.lastStreakBonus)
     }));
   }
 
@@ -297,6 +305,8 @@
       totalQuestions: 0,
       quizCategories: ["winter"],
       questionOrder: [],
+      timerSeconds: 20,
+      questionStartedAt: 0,
       questionRevealed: false,
       firstCorrectKey: null,
       firstCorrectName: ""
@@ -413,10 +423,12 @@
         existing.lastSeen = Date.now();
         restoredPlayer = {
           score: existing.score,
+          streak: existing.streak || 0,
           answered: existing.answered,
           lastAnsweredIndex: existing.lastAnsweredIndex,
           lastSelectedIndex: existing.lastSelectedIndex,
           lastPoints: existing.lastPoints || 0,
+          lastStreakBonus: Boolean(existing.lastStreakBonus),
           answers: existing.answers || []
         };
       } else {
@@ -426,8 +438,12 @@
           name: joinedName,
           isHost: false,
           score: 0,
+          streak: 0,
           pendingPoints: 0,
+          pendingStreak: 0,
+          pendingStreakBonus: false,
           lastPoints: 0,
+          lastStreakBonus: false,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -437,6 +453,14 @@
           lastSeen: Date.now()
         });
       }
+
+      const remainingTimerMs =
+        state.phase === "playing" &&
+        !state.questionRevealed &&
+        state.timerSeconds > 0 &&
+        state.questionStartedAt > 0
+          ? Math.max(0, state.timerSeconds * 1000 - (Date.now() - state.questionStartedAt))
+          : 0;
 
       const list = getPlayersArray();
       reply({
@@ -449,6 +473,8 @@
         totalQuestions: state.totalQuestions,
         quizCategories: state.quizCategories,
         questionOrder: state.questionOrder,
+        timerSeconds: state.timerSeconds,
+        remainingTimerMs,
         questionRevealed: state.questionRevealed,
         firstCorrectKey: state.firstCorrectKey,
         firstCorrectName: state.firstCorrectName,
@@ -481,37 +507,67 @@
     }
 
     if (msg.type === "answer") {
-      const qIndex = Number(msg.questionIndex);
-      if (state.questionRevealed || qIndex !== state.currentQuestionIndex) return nameKey;
-      if (player.lastAnsweredIndex === qIndex) return nameKey;
-
-      player.lastAnsweredIndex = qIndex;
-      player.lastSelectedIndex = Number(msg.selectedIndex);
-      player.answered = true;
-      player.connected = true;
-
-      let pointsEarned = 0;
-      if (msg.isCorrect) {
-        if (!state.firstCorrectKey) {
-          state.firstCorrectKey = player.key;
-          state.firstCorrectName = player.name;
-          pointsEarned = 2; // +1 correct + 1 first-correct bonus
-        } else {
-          pointsEarned = 1;
-        }
+      if (
+        recordPlayerAnswer(
+          player,
+          Number(msg.questionIndex),
+          Number(msg.selectedIndex),
+          Boolean(msg.isCorrect),
+          msg.answerRecord
+        )
+      ) {
+        notifyPlayersUpdated();
       }
-      // Hold points until all players have answered & host reveals the question
-      player.pendingPoints = pointsEarned;
-      player.lastPoints = 0;
-
-      if (msg.answerRecord && typeof msg.answerRecord === "object") {
-        player.answers.push({ ...msg.answerRecord, pointsEarned });
-      }
-      notifyPlayersUpdated();
       return nameKey;
     }
 
     return nameKey;
+  }
+
+  function recordPlayerAnswer(player, qIndex, selectedIndex, isCorrect, answerRecord) {
+    if (state.questionRevealed || qIndex !== state.currentQuestionIndex) return false;
+    if (player.lastAnsweredIndex === qIndex) return false;
+
+    player.lastAnsweredIndex = qIndex;
+    player.lastSelectedIndex = Number(selectedIndex);
+    player.answered = true;
+    player.connected = true;
+
+    let pointsEarned = 0;
+    let nextStreak = 0;
+    let gotStreakBonus = false;
+    let gotFirstBonus = false;
+    const doubleRound = isFinalDoubleRound(qIndex);
+
+    if (isCorrect) {
+      nextStreak = (player.streak || 0) + 1;
+      if (!state.firstCorrectKey) {
+        state.firstCorrectKey = player.key;
+        state.firstCorrectName = player.name;
+        gotFirstBonus = true;
+      }
+      gotStreakBonus = nextStreak >= 3;
+      const basePts = 1 + (gotFirstBonus ? 1 : 0) + (gotStreakBonus ? 1 : 0);
+      pointsEarned = doubleRound ? basePts * 2 : basePts;
+    }
+
+    // Hold points & streak until all players answer (or timer expires) & host reveals
+    player.pendingPoints = pointsEarned;
+    player.pendingStreak = nextStreak;
+    player.pendingStreakBonus = gotStreakBonus;
+    player.lastPoints = 0;
+    player.lastStreakBonus = false;
+
+    if (answerRecord && typeof answerRecord === "object") {
+      player.answers.push({
+        ...answerRecord,
+        pointsEarned,
+        gotFirstBonus,
+        gotStreakBonus,
+        doubleRound
+      });
+    }
+    return true;
   }
 
   function createRoom(
@@ -568,8 +624,12 @@
           name: cleanName,
           isHost: true,
           score: 0,
+          streak: 0,
           pendingPoints: 0,
+          pendingStreak: 0,
+          pendingStreakBonus: false,
           lastPoints: 0,
+          lastStreakBonus: false,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -846,6 +906,8 @@
             ? msg.quizCategories
             : ["winter"];
         state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
+        state.timerSeconds =
+          typeof msg.timerSeconds === "number" ? Math.max(0, msg.timerSeconds) : 20;
         state.questionRevealed = Boolean(msg.questionRevealed);
         state.firstCorrectKey = msg.firstCorrectKey || null;
         state.firstCorrectName = msg.firstCorrectName || "";
@@ -861,7 +923,10 @@
           {
             questionRevealed: state.questionRevealed,
             firstCorrectKey: state.firstCorrectKey,
-            firstCorrectName: state.firstCorrectName
+            firstCorrectName: state.firstCorrectName,
+            timerSeconds: state.timerSeconds,
+            remainingTimerMs: Number(msg.remainingTimerMs) || 0,
+            isDoublePoints: isFinalDoubleRound(state.currentQuestionIndex)
           }
         );
         return;
@@ -878,7 +943,14 @@
         if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
           state.quizCategories = msg.quizCategories;
         }
-        callbacks.onSettingsUpdated?.(state.totalQuestions, state.quizCategories);
+        if (typeof msg.timerSeconds === "number") {
+          state.timerSeconds = Math.max(0, msg.timerSeconds);
+        }
+        callbacks.onSettingsUpdated?.(
+          state.totalQuestions,
+          state.quizCategories,
+          state.timerSeconds
+        );
       } else if (msg.type === "question") {
         state.phase = "playing";
         state.currentQuestionIndex = Number(msg.index) || 0;
@@ -892,12 +964,16 @@
         if (Array.isArray(msg.questionOrder) && msg.questionOrder.length > 0) {
           state.questionOrder = msg.questionOrder;
         }
+        if (typeof msg.timerSeconds === "number") {
+          state.timerSeconds = Math.max(0, msg.timerSeconds);
+        }
         if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
         callbacks.onQuestion?.(
           state.currentQuestionIndex,
           state.totalQuestions,
           state.questionOrder,
-          state.quizCategories
+          state.quizCategories,
+          state.timerSeconds
         );
       } else if (msg.type === "reveal") {
         state.questionRevealed = true;
@@ -908,6 +984,7 @@
           questionIndex: Number(msg.questionIndex),
           firstCorrectKey: state.firstCorrectKey,
           firstCorrectName: state.firstCorrectName,
+          isDoublePoints: Boolean(msg.isDoublePoints),
           players: msg.players || []
         });
       } else if (msg.type === "results") {
@@ -921,8 +998,16 @@
         if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
           state.quizCategories = msg.quizCategories;
         }
+        if (typeof msg.timerSeconds === "number") {
+          state.timerSeconds = Math.max(0, msg.timerSeconds);
+        }
         if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-        callbacks.onReturnToLobby?.(msg.players || [], state.totalQuestions, state.quizCategories);
+        callbacks.onReturnToLobby?.(
+          msg.players || [],
+          state.totalQuestions,
+          state.quizCategories,
+          state.timerSeconds
+        );
       }
     }
 
@@ -1071,8 +1156,12 @@
           name: targetName,
           isHost: true,
           score: 0,
+          streak: 0,
           pendingPoints: 0,
+          pendingStreak: 0,
+          pendingStreakBonus: false,
           lastPoints: 0,
+          lastStreakBonus: false,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -1089,7 +1178,7 @@
     notifyPlayersUpdated();
   }
 
-  function hostSetSettings({ totalQuestions, quizCategories } = {}) {
+  function hostSetSettings({ totalQuestions, quizCategories, timerSeconds } = {}) {
     if (!state.isHost) return;
     if (totalQuestions !== undefined) {
       state.totalQuestions = Number(totalQuestions) || 0;
@@ -1097,10 +1186,14 @@
     if (Array.isArray(quizCategories) && quizCategories.length > 0) {
       state.quizCategories = [...quizCategories];
     }
+    if (timerSeconds !== undefined) {
+      state.timerSeconds = Math.max(0, Number(timerSeconds) || 0);
+    }
     broadcast({
       type: "settings",
       totalQuestions: state.totalQuestions,
-      quizCategories: state.quizCategories
+      quizCategories: state.quizCategories,
+      timerSeconds: state.timerSeconds
     });
   }
 
@@ -1108,7 +1201,7 @@
     hostSetSettings({ totalQuestions });
   }
 
-  function hostStartQuiz(questionOrder, quizCategories) {
+  function hostStartQuiz(questionOrder, quizCategories, timerSeconds) {
     if (!state.isHost) return;
     state.phase = "playing";
     state.currentQuestionIndex = 0;
@@ -1120,10 +1213,18 @@
     if (Array.isArray(quizCategories) && quizCategories.length > 0) {
       state.quizCategories = [...quizCategories];
     }
+    if (timerSeconds !== undefined) {
+      state.timerSeconds = Math.max(0, Number(timerSeconds) || 0);
+    }
+    state.questionStartedAt = Date.now();
     playersMap.forEach((p) => {
       p.score = 0;
+      p.streak = 0;
       p.pendingPoints = 0;
+      p.pendingStreak = 0;
+      p.pendingStreakBonus = false;
       p.lastPoints = 0;
+      p.lastStreakBonus = false;
       p.answered = false;
       p.lastAnsweredIndex = -1;
       p.lastSelectedIndex = -1;
@@ -1136,6 +1237,7 @@
       totalQuestions: state.totalQuestions,
       quizCategories: state.quizCategories,
       questionOrder: state.questionOrder,
+      timerSeconds: state.timerSeconds,
       players: list
     });
     callbacks.onPlayersUpdated?.(list);
@@ -1148,10 +1250,14 @@
     state.questionRevealed = false;
     state.firstCorrectKey = null;
     state.firstCorrectName = "";
+    state.questionStartedAt = Date.now();
     playersMap.forEach((p) => {
       p.answered = false;
       p.pendingPoints = 0;
+      p.pendingStreak = 0;
+      p.pendingStreakBonus = false;
       p.lastPoints = 0;
+      p.lastStreakBonus = false;
     });
     const list = getPlayersArray();
     broadcast({
@@ -1160,6 +1266,7 @@
       totalQuestions: state.totalQuestions,
       quizCategories: state.quizCategories,
       questionOrder: state.questionOrder,
+      timerSeconds: state.timerSeconds,
       players: list
     });
     callbacks.onPlayersUpdated?.(list);
@@ -1169,16 +1276,22 @@
     if (!state.isHost || state.questionRevealed) return null;
     state.questionRevealed = true;
     playersMap.forEach((p) => {
-      const earned = Number(p.pendingPoints) || 0;
+      const answeredThisRound = p.lastAnsweredIndex === state.currentQuestionIndex;
+      const earned = answeredThisRound ? Number(p.pendingPoints) || 0 : 0;
       p.score += earned;
+      p.streak = answeredThisRound ? Number(p.pendingStreak) || 0 : 0;
       p.lastPoints = earned;
+      p.lastStreakBonus = answeredThisRound && Boolean(p.pendingStreakBonus);
       p.pendingPoints = 0;
+      p.pendingStreak = 0;
+      p.pendingStreakBonus = false;
     });
     const list = getPlayersArray();
     const revealInfo = {
       questionIndex: state.currentQuestionIndex,
       firstCorrectKey: state.firstCorrectKey,
       firstCorrectName: state.firstCorrectName,
+      isDoublePoints: isFinalDoubleRound(state.currentQuestionIndex),
       players: list
     };
     broadcast({ type: "reveal", ...revealInfo });
@@ -1202,13 +1315,18 @@
     state.phase = "lobby";
     state.currentQuestionIndex = 0;
     state.questionOrder = [];
+    state.questionStartedAt = 0;
     state.questionRevealed = false;
     state.firstCorrectKey = null;
     state.firstCorrectName = "";
     playersMap.forEach((p) => {
       p.score = 0;
+      p.streak = 0;
       p.pendingPoints = 0;
+      p.pendingStreak = 0;
+      p.pendingStreakBonus = false;
       p.lastPoints = 0;
+      p.lastStreakBonus = false;
       p.answered = false;
       p.lastAnsweredIndex = -1;
       p.lastSelectedIndex = -1;
@@ -1219,37 +1337,19 @@
       type: "lobby",
       players: list,
       totalQuestions: state.totalQuestions,
-      quizCategories: state.quizCategories
+      quizCategories: state.quizCategories,
+      timerSeconds: state.timerSeconds
     });
     callbacks.onPlayersUpdated?.(list);
   }
 
   function hostRecordLocalAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {
     if (!state.isHost) return;
-    if (state.questionRevealed || questionIndex !== state.currentQuestionIndex) return;
     const hostPlayer = playersMap.get(state.playerKey);
-    if (!hostPlayer || hostPlayer.lastAnsweredIndex === questionIndex) return;
-    hostPlayer.lastAnsweredIndex = questionIndex;
-    hostPlayer.lastSelectedIndex = selectedIndex;
-    hostPlayer.answered = true;
-
-    let pointsEarned = 0;
-    if (isCorrect) {
-      if (!state.firstCorrectKey) {
-        state.firstCorrectKey = hostPlayer.key;
-        state.firstCorrectName = hostPlayer.name;
-        pointsEarned = 2;
-      } else {
-        pointsEarned = 1;
-      }
+    if (!hostPlayer) return;
+    if (recordPlayerAnswer(hostPlayer, questionIndex, selectedIndex, isCorrect, answerRecord)) {
+      notifyPlayersUpdated();
     }
-    hostPlayer.pendingPoints = pointsEarned;
-    hostPlayer.lastPoints = 0;
-
-    if (answerRecord) {
-      hostPlayer.answers.push({ ...answerRecord, pointsEarned });
-    }
-    notifyPlayersUpdated();
   }
 
   function sendAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {

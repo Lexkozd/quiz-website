@@ -2090,6 +2090,17 @@ body.tv-host-mode .quiz-body {
     padding: 4px 10px;
   }
 
+  .counter,
+  .score-pill,
+  .answered-pill {
+    font-size: 1.12rem;
+  }
+
+  .score-pill,
+  .answered-pill {
+    padding: 2px 9px;
+  }
+
   .modal-card {
     padding: 22px 18px;
   }

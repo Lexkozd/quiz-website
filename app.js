@@ -118,6 +118,7 @@
     { name: "Winter Quiz", src: "Assets/Winter%20Quiz.mp3" }
   ];
   const bgMusic = new Audio(MUSIC_TRACKS[0].src);
+  bgMusic.preload = "none";
   bgMusic.loop = true;
   bgMusic.volume = 0;
   let musicMuted = false;
@@ -127,6 +128,7 @@
   let activeScreen = startScreen;
   let screenTransitionToken = 0;
   let questionTransitionTimer = null;
+  let questionMounted = true;
   let autoAdvanceInterval = null;
   let autoAdvanceQuestionIndex = -1;
   let selectedCategory = "winter";
@@ -313,7 +315,7 @@
 
   function checkMultiplayerAutoAdvance() {
     if (!isMultiplayer || !mp?.getState().isHost) return;
-    if (activeScreen !== quizScreen) return;
+    if (activeScreen !== quizScreen || !questionMounted) return;
     if (autoAdvanceQuestionIndex === currentIndex) return;
 
     const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
@@ -490,6 +492,9 @@
     document.body.classList.toggle("bg-blurred", isQuiz);
     document.body.classList.toggle("quiz-mode", isQuiz);
     exitBtn.classList.toggle("hidden", screenToShow === startScreen);
+    if (screenToShow === startScreen) {
+      document.title = QUIZ_CATALOG.winter.title;
+    }
     if (!isQuiz) {
       clearAutoAdvance();
     }
@@ -924,14 +929,21 @@
       questionStageEl.classList.remove("is-fading-out", "is-entering");
       void questionStageEl.offsetWidth;
       questionStageEl.classList.add("is-entering");
+      questionMounted = true;
 
       // If player reconnected on a question they already answered, lock in their restored pick
       if (!tvActive && restoredAnswerIndex !== null && restoredAnswerIndex >= 0) {
         revealAnswerState(restoredAnswerIndex);
       }
+
+      // If all connected players answered during transition, check auto-advance now
+      if (isMultiplayer && mp?.getState().isHost) {
+        checkMultiplayerAutoAdvance();
+      }
     };
 
     if (withFadeOut) {
+      questionMounted = false;
       questionStageEl.classList.remove("is-entering");
       questionStageEl.classList.add("is-fading-out");
       questionTransitionTimer = setTimeout(mountQuestion, 220);
@@ -1095,6 +1107,12 @@
   }
 
   function getResultMessage(percent) {
+    if (selectedCategory === "maths") {
+      if (percent === 100) return "🌟 Perfect score! You nailed every single maths problem!";
+      if (percent >= 80) return "🎉 Great job! Your maths skills are super sharp!";
+      if (percent >= 60) return "🧮 Nice effort! Solid maths work.";
+      return "✏️ Good try! Practice again to boost your maths score!";
+    }
     if (percent === 100) return "🌟 Perfect score! You nailed every single winter question!";
     if (percent >= 80) return "🎉 Great job! You really know your winter trivia!";
     if (percent >= 60) return "⛄ Nice effort! A solid cozy result.";
@@ -1208,12 +1226,7 @@
 
   function handleCreateRoom(asTvHost = false) {
     const rawName = playerNameInput.value.trim();
-    if (!asTvHost && !rawName) {
-      setMpStatus(mpStatusEl, "Please enter your name first.", "error");
-      playerNameInput.focus();
-      return;
-    }
-    const hostName = rawName || "TV Host";
+    const hostName = rawName || (asTvHost ? "TV Host" : "Host");
     if (rawName) savePlayerName(rawName);
     setMpButtonsBusy(true);
 
@@ -1371,7 +1384,11 @@
         clearAutoAdvance();
         stopHostMusic();
         isMultiplayer = false;
+        latestPlayers = [];
+        syncTvHostUi();
+        answeredCounterEl.classList.add("hidden");
         mpLiveBarEl.classList.add("hidden");
+        tvScoreboardEl.classList.add("hidden");
         setActiveMenuTab("multiplayer");
         setMpStatus(mpStatusEl, "The host closed the room.", "error");
         showScreen(startScreen);
@@ -1409,6 +1426,7 @@
     isMultiplayer = false;
     latestPlayers = [];
     syncTvHostUi();
+    answeredCounterEl.classList.add("hidden");
     mpLiveBarEl.classList.add("hidden");
     tvScoreboardEl.classList.add("hidden");
     setMpButtonsBusy(false);

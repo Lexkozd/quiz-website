@@ -485,22 +485,33 @@
       if (existing && existing.isHost) {
         playersMap.delete(state.playerKey);
       }
-    } else if (!playersMap.has(state.playerKey)) {
-      const rebuilt = new Map();
-      rebuilt.set(state.playerKey, {
-        key: state.playerKey,
-        id: state.playerId,
-        name: state.playerName || "Host",
-        isHost: true,
-        score: 0,
-        answered: false,
-        lastAnsweredIndex: -1,
-        lastSelectedIndex: -1,
-        answers: [],
-        connected: true
-      });
-      playersMap.forEach((val, key) => rebuilt.set(key, val));
-      playersMap = rebuilt;
+    } else {
+      // Ensure the host gets a unique key if a guest took their original name while in TV mode
+      let targetKey = state.playerKey;
+      let targetName = state.playerName || "Host";
+      if (playersMap.has(targetKey) && !playersMap.get(targetKey).isHost) {
+        targetName = `${targetName} (Host)`;
+        targetKey = normalizeNameKey(targetName);
+        state.playerKey = targetKey;
+        state.playerName = targetName;
+      }
+      if (!playersMap.has(targetKey)) {
+        const rebuilt = new Map();
+        rebuilt.set(targetKey, {
+          key: targetKey,
+          id: state.playerId,
+          name: targetName,
+          isHost: true,
+          score: 0,
+          answered: false,
+          lastAnsweredIndex: -1,
+          lastSelectedIndex: -1,
+          answers: [],
+          connected: true
+        });
+        playersMap.forEach((val, key) => rebuilt.set(key, val));
+        playersMap = rebuilt;
+      }
     }
 
     notifyPlayersUpdated();

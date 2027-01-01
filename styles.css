@@ -1090,7 +1090,8 @@ body.tv-host-mode .room-code-value {
   transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s ease;
 }
 
-.score-pill {
+.score-pill,
+.answered-pill {
   font-size: 1.15rem;
   color: var(--score-text);
   background: var(--primary-soft);
@@ -1098,6 +1099,15 @@ body.tv-host-mode .room-code-value {
   padding: 2px 12px;
   border-radius: 999px;
   white-space: nowrap;
+  transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease,
+    transform 0.2s ease;
+}
+
+.answered-pill.all-answered {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+  color: var(--correct);
+  animation: correctPop 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Quiz Body & TV Host Mode Live Leaderboard */
@@ -1905,7 +1915,8 @@ body.tv-host-mode .quiz-body {
   }
 
   .counter,
-  .score-pill {
+  .score-pill,
+  .answered-pill {
     font-size: 1.3rem;
   }
 

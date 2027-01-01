@@ -74,6 +74,7 @@
 
   // Quiz screen elements
   const questionCounterEl = document.getElementById("question-counter");
+  const answeredCounterEl = document.getElementById("answered-counter");
   const scoreCounterEl = document.getElementById("score-counter");
   const progressFillEl = document.getElementById("progress-fill");
   const mpLiveBarEl = document.getElementById("mp-live-bar");
@@ -231,6 +232,30 @@
     autoAdvanceQuestionIndex = -1;
   }
 
+  function getAnsweredStats(players = latestPlayers) {
+    const connected = (Array.isArray(players) ? players : []).filter((p) => p.connected !== false);
+    const answeredCount = connected.filter((p) => p.answered).length;
+    return {
+      answeredCount,
+      totalCount: connected.length,
+      allAnswered: connected.length > 0 && answeredCount === connected.length
+    };
+  }
+
+  function updateAnsweredCounterUi(players = latestPlayers) {
+    if (!isMultiplayer) {
+      answeredCounterEl.classList.add("hidden");
+      return;
+    }
+    const { answeredCount, totalCount, allAnswered } = getAnsweredStats(players);
+    answeredCounterEl.classList.remove("hidden");
+    answeredCounterEl.classList.toggle("all-answered", allAnswered);
+    answeredCounterEl.textContent = allAnswered
+      ? `✅ ${answeredCount}/${totalCount}`
+      : `👥 ${answeredCount}/${totalCount}`;
+    answeredCounterEl.title = `${answeredCount} of ${totalCount} players answered`;
+  }
+
   function startAutoAdvance(seconds, shouldTriggerAdvance) {
     clearAutoAdvance();
     autoAdvanceQuestionIndex = currentIndex;
@@ -239,7 +264,13 @@
 
     const renderCountdownHint = () => {
       const nextLabel = isLast ? "Results" : "Next question";
-      keyboardHintEl.textContent = `⏳ ${nextLabel} in ${remaining}s...`;
+      if (isMultiplayer) {
+        const { answeredCount, totalCount, allAnswered } = getAnsweredStats();
+        const prefix = allAnswered ? `✅ ${answeredCount}/${totalCount} answered • ` : "";
+        keyboardHintEl.textContent = `${prefix}⏳ ${nextLabel} in ${remaining}s...`;
+      } else {
+        keyboardHintEl.textContent = `⏳ ${nextLabel} in ${remaining}s...`;
+      }
     };
 
     renderCountdownHint();
@@ -294,7 +325,8 @@
     }
 
     if (!autoTimerEnabled) {
-      keyboardHintEl.textContent = "✅ Everyone answered! Press Next when ready";
+      const { answeredCount, totalCount } = getAnsweredStats();
+      keyboardHintEl.textContent = `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`;
       return;
     }
 
@@ -660,6 +692,7 @@
 
     // Live quiz bar / TV scoreboard
     if (isMultiplayer) {
+      updateAnsweredCounterUi(latestPlayers);
       if (tvActive) {
         mpLiveBarEl.classList.add("hidden");
         tvScoreboardEl.classList.remove("hidden");
@@ -679,20 +712,30 @@
         });
       }
 
-      // Update host hint with answered count when waiting, and auto-advance once everyone answers
+      // Update answered count hint for everyone in multiplayer, and auto-advance on host once all answer
       const mpState = mp.getState();
-      if (mpState.isHost && activeScreen === quizScreen) {
-        const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
-        const answeredCount = connectedPlayers.filter((p) => p.answered).length;
-        if ((answered || tvActive) && autoAdvanceQuestionIndex !== currentIndex) {
-          keyboardHintEl.textContent =
-            connectedPlayers.length === 0
-              ? "📺 TV Host Mode — waiting for players"
-              : `👥 ${answeredCount}/${connectedPlayers.length} answered`;
+      if (activeScreen === quizScreen) {
+        const { answeredCount, totalCount, allAnswered } = getAnsweredStats(latestPlayers);
+        if (autoAdvanceQuestionIndex !== currentIndex) {
+          if (mpState.isHost && (answered || tvActive)) {
+            keyboardHintEl.textContent =
+              totalCount === 0
+                ? "📺 TV Host Mode — waiting for players"
+                : allAnswered
+                  ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
+                  : `👥 ${answeredCount}/${totalCount} answered`;
+          } else if (!mpState.isHost && answered) {
+            keyboardHintEl.textContent = allAnswered
+              ? `✅ ${answeredCount}/${totalCount} answered • Waiting for host...`
+              : `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
+          }
         }
-        checkMultiplayerAutoAdvance();
+        if (mpState.isHost) {
+          checkMultiplayerAutoAdvance();
+        }
       }
     } else {
+      answeredCounterEl.classList.add("hidden");
       mpLiveBarEl.classList.add("hidden");
       tvScoreboardEl.classList.add("hidden");
     }
@@ -812,6 +855,7 @@
 
       questionCounterEl.textContent = `Question ${currentIndex + 1} of ${activeQuestions.length}`;
       scoreCounterEl.textContent = tvActive ? "📺 TV Host" : `⭐ Score: ${score}`;
+      updateAnsweredCounterUi(latestPlayers);
       progressFillEl.style.width = `${(currentIndex / activeQuestions.length) * 100}%`;
       questionTextEl.textContent = current.question;
       questionTextEl.classList.toggle("is-long-question", current.question.length > 72);
@@ -950,22 +994,24 @@
 
     if (isMultiplayer) {
       const mpState = mp.getState();
+      const { answeredCount, totalCount, allAnswered } = getAnsweredStats();
+      updateAnsweredCounterUi(latestPlayers);
       if (mpState.isHost) {
         nextBtn.textContent =
           currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
         nextBtn.classList.remove("hidden");
-        const connectedPlayers = latestPlayers.filter((p) => p.connected !== false);
-        const answeredCount = connectedPlayers.filter((p) => p.answered).length;
         if (autoAdvanceQuestionIndex !== currentIndex) {
-          keyboardHintEl.textContent = `👥 ${answeredCount}/${connectedPlayers.length} answered`;
+          keyboardHintEl.textContent = allAnswered
+            ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
+            : `👥 ${answeredCount}/${totalCount} answered`;
         }
         checkMultiplayerAutoAdvance();
       } else {
         nextBtn.classList.add("hidden");
         if (autoAdvanceQuestionIndex !== currentIndex) {
-          keyboardHintEl.textContent = autoTimerEnabled
-            ? "⏳ Waiting for everyone to answer..."
-            : "⏳ Waiting for host to continue...";
+          keyboardHintEl.textContent = allAnswered
+            ? `✅ ${answeredCount}/${totalCount} answered • Waiting for host...`
+            : `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
         }
       }
     } else {

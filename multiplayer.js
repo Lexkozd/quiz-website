@@ -1,9 +1,13 @@
-// Simple WebRTC multiplayer powered by PeerJS (star topology: Host <-> Players).
-// Player records are keyed by name and kept on the host until the lobby closes,
-// so disconnected players can rejoin from any device using the same name.
+// Hybrid Multiplayer: WebRTC (PeerJS) primary + automatic WebSocket relay (MQTT over WSS) fallback.
+// Direct P2P WebRTC is used whenever networks allow it, and WSS relay seamlessly takes over within
+// ~2.5s on strict NATs, VPNs, cellular networks, or TV browsers so joins never time out.
+// Player records are keyed by name and kept on the host until the lobby closes.
 (() => {
   const ROOM_PREFIX = "winterquiz-v1-";
+  const TOPIC_PREFIX = "winterquiz/v2/";
   const CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+  // Clean, fast, reachable STUN servers only (no dead/blackhole TURN endpoints)
   const PEER_CONFIG = {
     debug: 0,
     config: {
@@ -12,31 +16,28 @@
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun1.l.google.com:19302" },
         { urls: "stun:stun2.l.google.com:19302" },
-        { urls: "stun:stun.cloudflare.com:3478" },
-        { urls: "stun:openrelay.metered.ca:80" },
-        {
-          urls: "turn:openrelay.metered.ca:80",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        },
-        {
-          urls: "turn:openrelay.metered.ca:443",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        },
-        {
-          urls: "turn:openrelay.metered.ca:443?transport=tcp",
-          username: "openrelayproject",
-          credential: "openrelayproject"
-        }
+        { urls: "stun:stun.cloudflare.com:3478" }
       ]
     }
   };
 
+  // Public TLS WebSocket MQTT brokers for automatic fallback relay
+  const WSS_BROKERS = [
+    "wss://broker.emqx.io:8084/mqtt",
+    "wss://broker.hivemq.com:8884/mqtt"
+  ];
+
   let peer = null;
-  let hostConn = null; // Used by joining players
-  let clientConns = new Map(); // nameKey -> DataConnection (used by host)
-  let playersMap = new Map(); // nameKey -> { key, id, name, isHost, score, answered, lastAnsweredIndex, lastSelectedIndex, answers, connected }
+  let hostConn = null; // Guest WebRTC DataConnection
+  let mqttClient = null; // Host or Guest WSS relay client
+  let activeGuestTransport = null; // "webrtc" | "relay" | null
+  let guestClientId = "";
+
+  // Host registries
+  let webrtcConns = new Map(); // nameKey -> DataConnection
+  let relayClients = new Map(); // nameKey -> clientId
+  let playersMap = new Map(); // nameKey -> player record
+
   let callbacks = {};
   let state = {
     active: false,
@@ -52,10 +53,13 @@
     quizCategories: ["winter"],
     questionOrder: []
   };
+
   let connectTimer = null;
-  let retryTimer = null;
+  let relayFallbackTimer = null;
   let joinResendTimer = null;
   let hostReconnectTimer = null;
+  let heartbeatInterval = null;
+  let hostPruneInterval = null;
 
   function generateRoomCode(length = 5) {
     let out = "";
@@ -65,7 +69,11 @@
     return out;
   }
 
-  // Accepts either a bare code ("DKELB") or a pasted room URL ("https://.../DKELB" or "?room=DKELB")
+  function generateClientId() {
+    return `wq-${Math.random().toString(36).slice(2, 9)}-${Date.now().toString(36)}`;
+  }
+
+  // Accepts bare code ("DKELB") or pasted room URL ("https://.../DKELB" or "?room=DKELB")
   function normalizeRoomCode(raw) {
     const str = String(raw || "").trim();
     if (!str) return "";
@@ -90,6 +98,15 @@
     return String(raw || "").trim().toLowerCase();
   }
 
+  function getTopics(roomCode) {
+    const base = `${TOPIC_PREFIX}${roomCode}`;
+    return {
+      toHost: `${base}/to-host`,
+      broadcast: `${base}/broadcast`,
+      toClient: (cid) => `${base}/to-client/${cid}`
+    };
+  }
+
   function getPlayersArray() {
     return Array.from(playersMap.values()).map((p) => ({
       key: p.key,
@@ -102,29 +119,26 @@
     }));
   }
 
-  function clearJoinTimers() {
-    if (connectTimer) {
-      clearTimeout(connectTimer);
-      connectTimer = null;
+  function clearAllTimers() {
+    [connectTimer, relayFallbackTimer, joinResendTimer, hostReconnectTimer].forEach((t) => {
+      if (t) clearTimeout(t);
+    });
+    connectTimer = null;
+    relayFallbackTimer = null;
+    joinResendTimer = null;
+    hostReconnectTimer = null;
+
+    if (heartbeatInterval) {
+      clearInterval(heartbeatInterval);
+      heartbeatInterval = null;
     }
-    if (retryTimer) {
-      clearTimeout(retryTimer);
-      retryTimer = null;
-    }
-    if (joinResendTimer) {
-      clearTimeout(joinResendTimer);
-      joinResendTimer = null;
+    if (hostPruneInterval) {
+      clearInterval(hostPruneInterval);
+      hostPruneInterval = null;
     }
   }
 
-  function clearHostReconnectTimer() {
-    if (hostReconnectTimer) {
-      clearTimeout(hostReconnectTimer);
-      hostReconnectTimer = null;
-    }
-  }
-
-  function safeSend(conn, payload) {
+  function safeWebRtcSend(conn, payload) {
     if (!conn) return;
     const transmit = () => {
       try {
@@ -140,18 +154,98 @@
     }
   }
 
-  function cleanup() {
-    clearJoinTimers();
-    clearHostReconnectTimer();
+  function safeMqttPublish(topic, payload) {
+    if (!mqttClient || !mqttClient.connected) return;
+    try {
+      mqttClient.publish(topic, JSON.stringify(payload), { qos: 0, retain: false });
+    } catch {
+      // Ignore publish errors during teardown.
+    }
+  }
 
-    clientConns.forEach((conn) => {
+  function connectMqttRelay(onReady, brokerIndex = 0) {
+    if (typeof window.mqtt?.connect !== "function") {
+      onReady?.(null);
+      return;
+    }
+    if (brokerIndex >= WSS_BROKERS.length) {
+      onReady?.(null);
+      return;
+    }
+
+    const url = WSS_BROKERS[brokerIndex];
+    let settled = false;
+    let client = null;
+
+    const failoverTimer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      try {
+        client?.end(true);
+      } catch {
+        // Ignore cleanup errors.
+      }
+      connectMqttRelay(onReady, brokerIndex + 1);
+    }, 4500);
+
+    try {
+      client = window.mqtt.connect(url, {
+        clientId: generateClientId(),
+        clean: true,
+        connectTimeout: 4000,
+        reconnectPeriod: 3000,
+        keepalive: 25
+      });
+    } catch {
+      clearTimeout(failoverTimer);
+      connectMqttRelay(onReady, brokerIndex + 1);
+      return;
+    }
+
+    client.on("connect", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(failoverTimer);
+      onReady?.(client);
+    });
+
+    client.on("error", () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(failoverTimer);
+      try {
+        client.end(true);
+      } catch {
+        // Ignore cleanup errors.
+      }
+      connectMqttRelay(onReady, brokerIndex + 1);
+    });
+  }
+
+  function cleanup(notifyPeers = false) {
+    if (notifyPeers && state.active) {
+      if (state.isHost) {
+        broadcast({ type: "room-closed" });
+      } else if (activeGuestTransport === "relay" && state.roomCode) {
+        const topics = getTopics(state.roomCode);
+        safeMqttPublish(topics.toHost, {
+          clientId: guestClientId,
+          msg: { type: "leave", name: state.playerName }
+        });
+      }
+    }
+
+    clearAllTimers();
+
+    webrtcConns.forEach((conn) => {
       try {
         conn.close();
       } catch {
         // Ignore close errors.
       }
     });
-    clientConns.clear();
+    webrtcConns.clear();
+    relayClients.clear();
 
     if (hostConn) {
       try {
@@ -171,6 +265,20 @@
       peer = null;
     }
 
+    if (mqttClient) {
+      const toClose = mqttClient;
+      mqttClient = null;
+      setTimeout(() => {
+        try {
+          toClose.end(true);
+        } catch {
+          // Ignore close errors.
+        }
+      }, notifyPeers ? 120 : 0);
+    }
+
+    activeGuestTransport = null;
+    guestClientId = "";
     playersMap.clear();
     state = {
       active: false,
@@ -189,15 +297,15 @@
   }
 
   function broadcast(payload) {
-    clientConns.forEach((conn) => {
+    webrtcConns.forEach((conn) => {
       if (conn.open) {
-        try {
-          conn.send(payload);
-        } catch {
-          // Ignore broken pipe; close event handles state update.
-        }
+        safeWebRtcSend(conn, payload);
       }
     });
+    if (state.roomCode && mqttClient && mqttClient.connected) {
+      const topics = getTopics(state.roomCode);
+      safeMqttPublish(topics.broadcast, payload);
+    }
   }
 
   function notifyPlayersUpdated() {
@@ -209,7 +317,10 @@
   }
 
   function scheduleHostSignalingReconnect(delayMs = 1500) {
-    clearHostReconnectTimer();
+    if (hostReconnectTimer) {
+      clearTimeout(hostReconnectTimer);
+      hostReconnectTimer = null;
+    }
     if (!state.active || !state.isHost || !peer || peer.destroyed) return;
     hostReconnectTimer = setTimeout(() => {
       if (!state.active || !state.isHost || !peer || peer.destroyed) return;
@@ -229,6 +340,154 @@
     }
   });
 
+  window.addEventListener("beforeunload", () => {
+    if (state.active) {
+      cleanup(true);
+    }
+  });
+
+  // Shared Host message handler (works identically for WebRTC and WSS Relay guests)
+  function handleHostIncomingMessage({ msg, senderId, transport, conn, reply }) {
+    if (!msg || typeof msg !== "object") return null;
+
+    if (msg.type === "join") {
+      const joinedName = String(msg.name || "").trim().slice(0, 20) || "Player";
+      const nameKey = normalizeNameKey(joinedName);
+
+      // Do not allow a guest to overwrite a playing host's slot
+      if (!state.hostSpectator && nameKey === state.playerKey) {
+        reply({
+          type: "join-error",
+          message: "That name is already used by the host. Please choose another name."
+        });
+        if (transport === "webrtc" && conn) {
+          setTimeout(() => {
+            try {
+              conn.close();
+            } catch {
+              // Ignore close errors.
+            }
+          }, 200);
+        }
+        return null;
+      }
+
+      // Bind latest transport for this player (replaces old device/transport cleanly)
+      if (transport === "webrtc" && conn) {
+        const prevConn = webrtcConns.get(nameKey);
+        if (prevConn && prevConn !== conn) {
+          try {
+            prevConn.close();
+          } catch {
+            // Ignore close errors.
+          }
+        }
+        webrtcConns.set(nameKey, conn);
+        relayClients.delete(nameKey);
+      } else if (transport === "relay") {
+        const prevConn = webrtcConns.get(nameKey);
+        if (prevConn) {
+          try {
+            prevConn.close();
+          } catch {
+            // Ignore close errors.
+          }
+          webrtcConns.delete(nameKey);
+        }
+        relayClients.set(nameKey, senderId);
+      }
+
+      const existing = playersMap.get(nameKey);
+      let restoredPlayer = null;
+      if (existing) {
+        existing.id = senderId;
+        existing.connected = true;
+        existing.transport = transport;
+        existing.lastSeen = Date.now();
+        restoredPlayer = {
+          score: existing.score,
+          answered: existing.answered,
+          lastAnsweredIndex: existing.lastAnsweredIndex,
+          lastSelectedIndex: existing.lastSelectedIndex,
+          answers: existing.answers || []
+        };
+      } else {
+        playersMap.set(nameKey, {
+          key: nameKey,
+          id: senderId,
+          name: joinedName,
+          isHost: false,
+          score: 0,
+          answered: false,
+          lastAnsweredIndex: -1,
+          lastSelectedIndex: -1,
+          answers: [],
+          connected: true,
+          transport,
+          lastSeen: Date.now()
+        });
+      }
+
+      const list = getPlayersArray();
+      reply({
+        type: "welcome",
+        roomCode: state.roomCode,
+        playerKey: nameKey,
+        players: list,
+        phase: state.phase,
+        questionIndex: state.currentQuestionIndex,
+        totalQuestions: state.totalQuestions,
+        quizCategories: state.quizCategories,
+        questionOrder: state.questionOrder,
+        restoredPlayer
+      });
+      notifyPlayersUpdated();
+      return nameKey;
+    }
+
+    const nameKey = msg.playerKey || normalizeNameKey(msg.name);
+    const player = nameKey ? playersMap.get(nameKey) : null;
+    if (!player) return null;
+    player.lastSeen = Date.now();
+
+    if (msg.type === "heartbeat") {
+      if (!player.connected) {
+        player.connected = true;
+        notifyPlayersUpdated();
+      }
+      return nameKey;
+    }
+
+    if (msg.type === "leave") {
+      if (player.id === senderId) {
+        relayClients.delete(nameKey);
+        player.connected = false;
+        notifyPlayersUpdated();
+      }
+      return nameKey;
+    }
+
+    if (msg.type === "answer") {
+      const qIndex = Number(msg.questionIndex);
+      if (player.lastAnsweredIndex === qIndex) return nameKey;
+
+      player.lastAnsweredIndex = qIndex;
+      player.lastSelectedIndex = Number(msg.selectedIndex);
+      player.answered = true;
+      player.connected = true;
+      if (msg.isCorrect) {
+        player.score += 1;
+      }
+      if (msg.answerRecord && typeof msg.answerRecord === "object") {
+        player.answers.push(msg.answerRecord);
+      }
+      notifyPlayersUpdated();
+      return nameKey;
+    }
+
+    return nameKey;
+  }
+
   function createRoom(
     hostName,
     cbs = {},
@@ -236,18 +495,21 @@
     initialHostSpectator = false,
     attempt = 0
   ) {
-    if (typeof window.Peer !== "function") {
-      cbs.onError?.("Multiplayer library failed to load. Please refresh and try again.");
+    const hasPeer = typeof window.Peer === "function";
+    const hasMqtt = typeof window.mqtt?.connect === "function";
+    if (!hasPeer && !hasMqtt) {
+      cbs.onError?.("Multiplayer libraries failed to load. Please refresh and try again.");
       return;
     }
 
-    cleanup();
+    cleanup(false);
     callbacks = cbs;
 
     const cleanName = String(hostName || "").trim().slice(0, 20) || "Host";
     const hostKey = normalizeNameKey(cleanName);
     const roomCode = generateRoomCode(5);
     const peerId = ROOM_PREFIX + roomCode;
+    const topics = getTopics(roomCode);
 
     state.active = true;
     state.isHost = true;
@@ -262,22 +524,21 @@
 
     callbacks.onStatus?.("Creating room...", "info");
 
-    peer = new window.Peer(peerId, PEER_CONFIG);
-    let roomCreatedOnce = false;
-
-    peer.on("open", (id) => {
-      clearHostReconnectTimer();
-      state.playerId = id;
-      if (roomCreatedOnce) {
-        // Reconnected to signaling server after idle disconnect — keep existing room alive!
-        return;
+    let roomReadyFired = false;
+    const markRoomReady = (idOverride) => {
+      if (!state.active || !state.isHost) return;
+      if (idOverride) state.playerId = idOverride;
+      if (roomReadyFired) return;
+      roomReadyFired = true;
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
       }
-      roomCreatedOnce = true;
 
-      if (!state.hostSpectator) {
+      if (!state.hostSpectator && !playersMap.has(hostKey)) {
         playersMap.set(hostKey, {
           key: hostKey,
-          id,
+          id: state.playerId,
           name: cleanName,
           isHost: true,
           score: 0,
@@ -285,151 +546,153 @@
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
           answers: [],
-          connected: true
+          connected: true,
+          transport: "local",
+          lastSeen: Date.now()
         });
       }
       callbacks.onRoomCreated?.(roomCode, getPlayersArray());
-    });
+    };
 
-    // Keep the host reachable on PeerJS signaling if the WebSocket idles or drops
-    peer.on("disconnected", () => {
-      if (state.active && state.isHost && peer && !peer.destroyed) {
-        scheduleHostSignalingReconnect(1500);
-      }
-    });
+    // 1. Start WSS Relay listener immediately (works across all networks/VPNs/TVs)
+    if (hasMqtt) {
+      connectMqttRelay((client) => {
+        if (!client || !state.active || !state.isHost || state.roomCode !== roomCode) {
+          try {
+            client?.end(true);
+          } catch {
+            // Ignore cleanup errors.
+          }
+          return;
+        }
+        mqttClient = client;
+        client.subscribe(topics.toHost, { qos: 0 }, (err) => {
+          if (!err) {
+            markRoomReady();
+          }
+        });
 
-    peer.on("connection", (conn) => {
-      let boundNameKey = null;
-
-      conn.on("data", (msg) => {
-        if (!msg || typeof msg !== "object") return;
-
-        if (msg.type === "join") {
-          const joinedName = String(msg.name || "").trim().slice(0, 20) || "Player";
-          const nameKey = normalizeNameKey(joinedName);
-
-          // Do not allow a guest to overwrite a playing host's slot
-          if (!state.hostSpectator && nameKey === state.playerKey) {
-            safeSend(conn, {
-              type: "join-error",
-              message: "That name is already used by the host. Please choose another name."
-            });
-            setTimeout(() => {
-              try {
-                conn.close();
-              } catch {
-                // Ignore close errors.
-              }
-            }, 200);
+        client.on("message", (topic, rawBuf) => {
+          if (topic !== topics.toHost || !state.active || !state.isHost) return;
+          let envelope = null;
+          try {
+            envelope = JSON.parse(rawBuf.toString());
+          } catch {
             return;
           }
-
-          boundNameKey = nameKey;
-          const existing = playersMap.get(nameKey);
-
-          // If this player was previously connected on another device/tab, replace their old connection
-          const prevConn = clientConns.get(nameKey);
-          if (prevConn && prevConn !== conn) {
-            try {
-              prevConn.close();
-            } catch {
-              // Ignore close errors.
-            }
-          }
-          clientConns.set(nameKey, conn);
-
-          let restoredPlayer = null;
-          if (existing) {
-            existing.id = conn.peer;
-            existing.connected = true;
-            restoredPlayer = {
-              score: existing.score,
-              answered: existing.answered,
-              lastAnsweredIndex: existing.lastAnsweredIndex,
-              lastSelectedIndex: existing.lastSelectedIndex,
-              answers: existing.answers || []
-            };
-          } else {
-            playersMap.set(nameKey, {
-              key: nameKey,
-              id: conn.peer,
-              name: joinedName,
-              isHost: false,
-              score: 0,
-              answered: false,
-              lastAnsweredIndex: -1,
-              lastSelectedIndex: -1,
-              answers: [],
-              connected: true
-            });
-          }
-
-          const list = getPlayersArray();
-          safeSend(conn, {
-            type: "welcome",
-            roomCode: state.roomCode,
-            playerKey: nameKey,
-            players: list,
-            phase: state.phase,
-            questionIndex: state.currentQuestionIndex,
-            totalQuestions: state.totalQuestions,
-            quizCategories: state.quizCategories,
-            questionOrder: state.questionOrder,
-            restoredPlayer
+          if (!envelope || !envelope.clientId || !envelope.msg) return;
+          const replyTopic = topics.toClient(envelope.clientId);
+          handleHostIncomingMessage({
+            msg: envelope.msg,
+            senderId: envelope.clientId,
+            transport: "relay",
+            conn: null,
+            reply: (payload) => safeMqttPublish(replyTopic, payload)
           });
-          notifyPlayersUpdated();
-        } else if (msg.type === "answer") {
-          if (!boundNameKey) return;
-          const player = playersMap.get(boundNameKey);
-          if (!player) return;
-          const qIndex = Number(msg.questionIndex);
-          if (player.lastAnsweredIndex === qIndex) return;
+        });
 
-          player.lastAnsweredIndex = qIndex;
-          player.lastSelectedIndex = Number(msg.selectedIndex);
-          player.answered = true;
-          if (msg.isCorrect) {
-            player.score += 1;
-          }
-          if (msg.answerRecord && typeof msg.answerRecord === "object") {
-            player.answers.push(msg.answerRecord);
-          }
-          notifyPlayersUpdated();
+        // Mark relay players offline if their heartbeat stops for > 26s
+        hostPruneInterval = setInterval(() => {
+          const now = Date.now();
+          let changed = false;
+          playersMap.forEach((player) => {
+            if (
+              !player.isHost &&
+              player.transport === "relay" &&
+              player.connected &&
+              now - (player.lastSeen || 0) > 26000
+            ) {
+              player.connected = false;
+              changed = true;
+            }
+          });
+          if (changed) notifyPlayersUpdated();
+        }, 8000);
+      });
+    }
+
+    // 2. Start WebRTC (PeerJS) listener in parallel for direct P2P
+    if (hasPeer) {
+      peer = new window.Peer(peerId, PEER_CONFIG);
+
+      peer.on("open", (id) => {
+        if (hostReconnectTimer) {
+          clearTimeout(hostReconnectTimer);
+          hostReconnectTimer = null;
+        }
+        markRoomReady(id);
+      });
+
+      peer.on("disconnected", () => {
+        if (state.active && state.isHost && peer && !peer.destroyed) {
+          scheduleHostSignalingReconnect(1500);
         }
       });
 
-      // Keep the player's data until the lobby closes; just mark them offline if this is still their active socket
-      const handleDrop = () => {
-        if (!boundNameKey) return;
-        if (clientConns.get(boundNameKey) !== conn) return;
-        clientConns.delete(boundNameKey);
-        const player = playersMap.get(boundNameKey);
-        if (player) {
-          player.connected = false;
-          notifyPlayersUpdated();
+      peer.on("connection", (conn) => {
+        let boundNameKey = null;
+
+        conn.on("data", (msg) => {
+          const resolvedKey = handleHostIncomingMessage({
+            msg: boundNameKey ? { ...msg, playerKey: boundNameKey } : msg,
+            senderId: conn.peer,
+            transport: "webrtc",
+            conn,
+            reply: (payload) => safeWebRtcSend(conn, payload)
+          });
+          if (resolvedKey && !boundNameKey) {
+            boundNameKey = resolvedKey;
+          }
+        });
+
+        const handleDrop = () => {
+          if (!boundNameKey) return;
+          if (webrtcConns.get(boundNameKey) !== conn) return;
+          webrtcConns.delete(boundNameKey);
+          const player = playersMap.get(boundNameKey);
+          if (player && player.transport === "webrtc") {
+            player.connected = false;
+            notifyPlayersUpdated();
+          }
+        };
+
+        conn.on("close", handleDrop);
+        conn.on("error", handleDrop);
+      });
+
+      peer.on("error", (err) => {
+        if (err?.type === "unavailable-id" && !roomReadyFired && attempt < 3) {
+          createRoom(cleanName, cbs, state.totalQuestions, state.hostSpectator, attempt + 1);
+          return;
         }
-      };
+        if (roomReadyFired) {
+          if (err?.type === "network" || err?.type === "server-error") {
+            scheduleHostSignalingReconnect(2500);
+          }
+          return;
+        }
+        if (!hasMqtt) {
+          callbacks.onError?.(
+            `Connection error: ${err?.message || err?.type || "Unable to create room."}`
+          );
+        }
+      });
+    }
 
-      conn.on("close", handleDrop);
-      conn.on("error", handleDrop);
-    });
-
-    peer.on("error", (err) => {
-      if (err?.type === "unavailable-id" && !roomCreatedOnce && attempt < 3) {
-        createRoom(cleanName, cbs, state.totalQuestions, state.hostSpectator, attempt + 1);
-        return;
+    // Fail safely if neither transport connects within 12s
+    connectTimer = setTimeout(() => {
+      if (!roomReadyFired) {
+        cleanup(false);
+        cbs.onError?.("Could not create room. Please check your internet connection and try again.");
       }
-      if (roomCreatedOnce && (err?.type === "network" || err?.type === "server-error")) {
-        scheduleHostSignalingReconnect(2500);
-        return;
-      }
-      callbacks.onError?.(`Connection error: ${err?.message || err?.type || "Unable to create room."}`);
-    });
+    }, 12000);
   }
 
   function joinRoom(playerName, rawRoomCode, cbs = {}) {
-    if (typeof window.Peer !== "function") {
-      cbs.onError?.("Multiplayer library failed to load. Please refresh and try again.");
+    const hasPeer = typeof window.Peer === "function";
+    const hasMqtt = typeof window.mqtt?.connect === "function";
+    if (!hasPeer && !hasMqtt) {
+      cbs.onError?.("Multiplayer libraries failed to load. Please refresh and try again.");
       return;
     }
 
@@ -445,209 +708,289 @@
       return;
     }
 
-    cleanup();
+    cleanup(false);
     callbacks = cbs;
+
+    const myClientId = generateClientId();
+    guestClientId = myClientId;
 
     state.active = true;
     state.isHost = false;
     state.roomCode = roomCode;
+    state.playerId = myClientId;
     state.playerKey = normalizeNameKey(cleanName);
     state.playerName = cleanName;
     state.phase = "lobby";
 
-    callbacks.onStatus?.(`Connecting to room ${roomCode}...`, "info");
-
-    peer = new window.Peer(PEER_CONFIG);
+    const topics = getTopics(roomCode);
     let welcomeReceived = false;
-    let connectAttempt = 0;
+    let relayStarted = false;
+
+    callbacks.onStatus?.(`Connecting to room ${roomCode}...`, "info");
 
     connectTimer = setTimeout(() => {
       if (!welcomeReceived) {
-        cleanup();
+        cleanup(false);
         cbs.onError?.(
-          "Timed out trying to reach that room. Double-check the code, make sure the host lobby is still open, and disable any browser VPN if enabled."
+          `Could not find room "${roomCode}". Double-check the room code and make sure the host lobby is open.`
         );
       }
-    }, 20000);
+    }, 15000);
 
-    function openHostChannel() {
-      if (!peer || peer.destroyed || !state.active || welcomeReceived) return;
-      connectAttempt += 1;
+    function handleGuestMessage(msg, transport) {
+      if (!msg || typeof msg !== "object") return;
+      if (activeGuestTransport && activeGuestTransport !== transport) return;
 
-      if (hostConn) {
-        try {
-          hostConn.close();
-        } catch {
-          // Ignore close errors.
-        }
-        hostConn = null;
+      if (msg.type === "join-error") {
+        const errMsg = msg.message || "Unable to join this room.";
+        cleanup(false);
+        callbacks.onError?.(errMsg);
+        return;
       }
 
-      const targetPeerId = ROOM_PREFIX + roomCode;
-      const conn = peer.connect(targetPeerId, {
-        reliable: true,
-        serialization: "json"
-      });
-      hostConn = conn;
+      if (msg.type === "room-closed") {
+        if (!state.active) return;
+        cleanup(false);
+        callbacks.onHostDisconnected?.();
+        return;
+      }
 
-      // Monitor WebRTC ICE failures for clearer diagnostics
-      const attachIceWatcher = () => {
-        const pc = conn.peerConnection;
-        if (!pc) return;
-        pc.addEventListener("iceconnectionstatechange", () => {
-          if (hostConn !== conn || welcomeReceived) return;
-          if (pc.iceConnectionState === "failed") {
-            if (connectAttempt === 1) {
-              callbacks.onStatus?.(`Retrying connection to ${roomCode}...`, "info");
-              openHostChannel();
-            } else {
-              clearJoinTimers();
-              cleanup();
-              callbacks.onError?.(
-                "WebRTC connection was blocked by a firewall or VPN. Try disabling VPN or connecting on the same Wi-Fi."
-              );
+      if (msg.type === "welcome") {
+        if (welcomeReceived) return;
+        welcomeReceived = true;
+        activeGuestTransport = transport;
+
+        if (connectTimer) {
+          clearTimeout(connectTimer);
+          connectTimer = null;
+        }
+        if (relayFallbackTimer) {
+          clearTimeout(relayFallbackTimer);
+          relayFallbackTimer = null;
+        }
+        if (joinResendTimer) {
+          clearTimeout(joinResendTimer);
+          joinResendTimer = null;
+        }
+
+        // Tear down the unused competing transport cleanly
+        if (transport === "webrtc" && mqttClient) {
+          try {
+            mqttClient.end(true);
+          } catch {
+            // Ignore cleanup errors.
+          }
+          mqttClient = null;
+        } else if (transport === "relay") {
+          if (hostConn) {
+            try {
+              hostConn.close();
+            } catch {
+              // Ignore cleanup errors.
             }
+            hostConn = null;
           }
-        });
-      };
-      attachIceWatcher();
+          if (peer) {
+            try {
+              peer.destroy();
+            } catch {
+              // Ignore cleanup errors.
+            }
+            peer = null;
+          }
+          // Send lightweight heartbeat every 8s over relay so host tracks online status
+          heartbeatInterval = setInterval(() => {
+            if (state.active && activeGuestTransport === "relay") {
+              safeMqttPublish(topics.toHost, {
+                clientId: guestClientId,
+                msg: { type: "heartbeat", playerKey: state.playerKey, name: state.playerName }
+              });
+            }
+          }, 8000);
+        }
 
-      // If the first handshake hasn't opened after 9s, retry once cleanly
-      if (connectAttempt === 1) {
-        retryTimer = setTimeout(() => {
-          if (!welcomeReceived && hostConn === conn && !conn.open) {
-            callbacks.onStatus?.(`Still connecting to ${roomCode}...`, "info");
-            openHostChannel();
-          }
-        }, 9000);
+        state.phase = msg.phase || "lobby";
+        state.playerKey = msg.playerKey || state.playerKey;
+        state.currentQuestionIndex = Number(msg.questionIndex) || 0;
+        state.totalQuestions = Number(msg.totalQuestions) || 0;
+        state.quizCategories =
+          Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0
+            ? msg.quizCategories
+            : ["winter"];
+        state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
+        callbacks.onJoined?.(
+          roomCode,
+          msg.players || [],
+          state.phase,
+          state.currentQuestionIndex,
+          state.totalQuestions,
+          msg.restoredPlayer || null,
+          state.questionOrder,
+          state.quizCategories
+        );
+        return;
       }
 
-      conn.on("open", () => {
-        if (hostConn !== conn) return;
-        if (retryTimer) {
-          clearTimeout(retryTimer);
-          retryTimer = null;
+      if (!welcomeReceived) return;
+
+      if (msg.type === "players") {
+        callbacks.onPlayersUpdated?.(msg.players || []);
+      } else if (msg.type === "settings") {
+        if (msg.totalQuestions) {
+          state.totalQuestions = Number(msg.totalQuestions);
         }
-        safeSend(conn, { type: "join", name: cleanName });
+        if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
+          state.quizCategories = msg.quizCategories;
+        }
+        callbacks.onSettingsUpdated?.(state.totalQuestions, state.quizCategories);
+      } else if (msg.type === "question") {
+        state.phase = "playing";
+        state.currentQuestionIndex = Number(msg.index) || 0;
+        if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
+        if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
+          state.quizCategories = msg.quizCategories;
+        }
+        if (Array.isArray(msg.questionOrder) && msg.questionOrder.length > 0) {
+          state.questionOrder = msg.questionOrder;
+        }
+        if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
+        callbacks.onQuestion?.(
+          state.currentQuestionIndex,
+          state.totalQuestions,
+          state.questionOrder,
+          state.quizCategories
+        );
+      } else if (msg.type === "results") {
+        state.phase = "results";
+        if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
+        callbacks.onResults?.(msg.players || []);
+      } else if (msg.type === "lobby") {
+        state.phase = "lobby";
+        state.questionOrder = [];
+        if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
+        if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
+          state.quizCategories = msg.quizCategories;
+        }
+        if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
+        callbacks.onReturnToLobby?.(msg.players || [], state.totalQuestions, state.quizCategories);
+      }
+    }
 
-        // Re-send join once after 2s if welcome hasn't arrived yet
-        joinResendTimer = setTimeout(() => {
-          if (!welcomeReceived && hostConn === conn && conn.open) {
-            safeSend(conn, { type: "join", name: cleanName });
+    function startRelayFallback() {
+      if (relayStarted || welcomeReceived || !state.active || !hasMqtt) return;
+      relayStarted = true;
+
+      connectMqttRelay((client) => {
+        if (!client || welcomeReceived || !state.active || state.roomCode !== roomCode) {
+          try {
+            client?.end(true);
+          } catch {
+            // Ignore cleanup errors.
           }
-        }, 2000);
-      });
-
-      conn.on("data", (msg) => {
-        if (hostConn !== conn) return;
-        if (!msg || typeof msg !== "object") return;
-
-        if (msg.type === "join-error") {
-          clearJoinTimers();
-          const errMsg = msg.message || "Unable to join this room.";
-          cleanup();
-          callbacks.onError?.(errMsg);
           return;
         }
 
-        if (msg.type === "welcome") {
-          welcomeReceived = true;
-          clearJoinTimers();
-          state.phase = msg.phase || "lobby";
-          state.playerKey = msg.playerKey || state.playerKey;
-          state.currentQuestionIndex = Number(msg.questionIndex) || 0;
-          state.totalQuestions = Number(msg.totalQuestions) || 0;
-          state.quizCategories =
-            Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0
-              ? msg.quizCategories
-              : ["winter"];
-          state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
-          callbacks.onJoined?.(
-            roomCode,
-            msg.players || [],
-            state.phase,
-            state.currentQuestionIndex,
-            state.totalQuestions,
-            msg.restoredPlayer || null,
-            state.questionOrder,
-            state.quizCategories
-          );
-        } else if (msg.type === "players") {
-          callbacks.onPlayersUpdated?.(msg.players || []);
-        } else if (msg.type === "settings") {
-          if (msg.totalQuestions) {
-            state.totalQuestions = Number(msg.totalQuestions);
-          }
-          if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
-            state.quizCategories = msg.quizCategories;
-          }
-          callbacks.onSettingsUpdated?.(state.totalQuestions, state.quizCategories);
-        } else if (msg.type === "question") {
-          state.phase = "playing";
-          state.currentQuestionIndex = Number(msg.index) || 0;
-          if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
-          if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
-            state.quizCategories = msg.quizCategories;
-          }
-          if (Array.isArray(msg.questionOrder) && msg.questionOrder.length > 0) {
-            state.questionOrder = msg.questionOrder;
-          }
-          if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onQuestion?.(
-            state.currentQuestionIndex,
-            state.totalQuestions,
-            state.questionOrder,
-            state.quizCategories
-          );
-        } else if (msg.type === "results") {
-          state.phase = "results";
-          if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onResults?.(msg.players || []);
-        } else if (msg.type === "lobby") {
-          state.phase = "lobby";
-          state.questionOrder = [];
-          if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
-          if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
-            state.quizCategories = msg.quizCategories;
-          }
-          if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
-          callbacks.onReturnToLobby?.(msg.players || [], state.totalQuestions, state.quizCategories);
-        }
-      });
+        mqttClient = client;
+        const myDirectTopic = topics.toClient(myClientId);
 
-      conn.on("close", () => {
-        if (hostConn !== conn || !state.active) return;
-        if (!welcomeReceived) return;
-        cleanup();
-        callbacks.onHostDisconnected?.();
-      });
+        client.subscribe([myDirectTopic, topics.broadcast], { qos: 0 }, (err) => {
+          if (err || welcomeReceived || !state.active) return;
 
-      conn.on("error", () => {
-        if (hostConn !== conn) return;
-        if (welcomeReceived) {
-          callbacks.onError?.("Lost connection to the room.");
-        }
+          const sendRelayJoin = () => {
+            if (welcomeReceived || !state.active) return;
+            safeMqttPublish(topics.toHost, {
+              clientId: myClientId,
+              msg: { type: "join", name: cleanName }
+            });
+          };
+
+          sendRelayJoin();
+          joinResendTimer = setTimeout(sendRelayJoin, 2500);
+        });
+
+        client.on("message", (topic, rawBuf) => {
+          if (topic !== myDirectTopic && topic !== topics.broadcast) return;
+          let msg = null;
+          try {
+            msg = JSON.parse(rawBuf.toString());
+          } catch {
+            return;
+          }
+          handleGuestMessage(msg, "relay");
+        });
       });
     }
 
-    peer.on("open", (myId) => {
-      state.playerId = myId;
-      openHostChannel();
-    });
+    // Try WebRTC (PeerJS) first; automatically kick in WSS Relay after 2.5s if P2P hasn't connected
+    if (hasPeer) {
+      peer = new window.Peer(PEER_CONFIG);
 
-    peer.on("error", (err) => {
-      if (err?.type === "peer-unavailable") {
-        clearJoinTimers();
-        cleanup();
-        callbacks.onError?.(`Room "${roomCode}" wasn't found. Double-check the code!`);
-        return;
+      if (hasMqtt) {
+        relayFallbackTimer = setTimeout(() => {
+          if (!welcomeReceived && state.active) {
+            startRelayFallback();
+          }
+        }, 2500);
       }
-      if (!welcomeReceived) {
-        clearJoinTimers();
-        cleanup();
-        callbacks.onError?.(`Connection error: ${err?.message || err?.type || "Could not connect."}`);
-      }
-    });
+
+      peer.on("open", (myId) => {
+        if (welcomeReceived || !state.active) return;
+        state.playerId = myId;
+        const targetPeerId = ROOM_PREFIX + roomCode;
+        const conn = peer.connect(targetPeerId, {
+          reliable: true,
+          serialization: "json"
+        });
+        hostConn = conn;
+
+        const pc = conn.peerConnection;
+        if (pc) {
+          pc.addEventListener("iceconnectionstatechange", () => {
+            if (
+              !welcomeReceived &&
+              (pc.iceConnectionState === "failed" || pc.iceConnectionState === "disconnected")
+            ) {
+              startRelayFallback();
+            }
+          });
+        }
+
+        conn.on("open", () => {
+          if (hostConn !== conn || welcomeReceived) return;
+          safeWebRtcSend(conn, { type: "join", name: cleanName });
+        });
+
+        conn.on("data", (msg) => {
+          if (hostConn !== conn) return;
+          handleGuestMessage(msg, "webrtc");
+        });
+
+        conn.on("close", () => {
+          if (activeGuestTransport !== "webrtc" || !state.active) return;
+          cleanup(false);
+          callbacks.onHostDisconnected?.();
+        });
+
+        conn.on("error", () => {
+          if (!welcomeReceived) {
+            startRelayFallback();
+          }
+        });
+      });
+
+      peer.on("error", () => {
+        if (!welcomeReceived) {
+          if (hasMqtt) {
+            startRelayFallback();
+          } else {
+            cleanup(false);
+            callbacks.onError?.(`Room "${roomCode}" wasn't found. Double-check the code!`);
+          }
+        }
+      });
+    } else {
+      startRelayFallback();
+    }
   }
 
   function hostSetSpectatorMode(enabled) {
@@ -662,7 +1005,6 @@
         playersMap.delete(state.playerKey);
       }
     } else {
-      // Ensure the host gets a unique key if a guest took their original name while in TV mode
       let targetKey = state.playerKey;
       let targetName = state.playerName || "Host";
       if (playersMap.has(targetKey) && !playersMap.get(targetKey).isHost) {
@@ -683,7 +1025,9 @@
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
           answers: [],
-          connected: true
+          connected: true,
+          transport: "local",
+          lastSeen: Date.now()
         });
         playersMap.forEach((val, key) => rebuilt.set(key, val));
         playersMap = rebuilt;
@@ -807,13 +1151,23 @@
 
   function sendAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {
     if (!state.active || state.isHost) return;
-    if (hostConn && hostConn.open) {
-      safeSend(hostConn, {
-        type: "answer",
-        questionIndex,
-        selectedIndex,
-        isCorrect,
-        answerRecord
+    const answerMsg = {
+      type: "answer",
+      playerKey: state.playerKey,
+      name: state.playerName,
+      questionIndex,
+      selectedIndex,
+      isCorrect,
+      answerRecord
+    };
+
+    if (activeGuestTransport === "webrtc" && hostConn && hostConn.open) {
+      safeWebRtcSend(hostConn, answerMsg);
+    } else if (activeGuestTransport === "relay" && state.roomCode) {
+      const topics = getTopics(state.roomCode);
+      safeMqttPublish(topics.toHost, {
+        clientId: guestClientId,
+        msg: answerMsg
       });
     }
   }
@@ -831,7 +1185,7 @@
     hostReturnToLobby,
     hostRecordLocalAnswer,
     sendAnswer,
-    leaveRoom: cleanup,
+    leaveRoom: () => cleanup(true),
     getState: () => ({ ...state, players: getPlayersArray() })
   };
 })();

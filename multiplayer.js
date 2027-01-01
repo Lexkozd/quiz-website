@@ -51,7 +51,10 @@
     currentQuestionIndex: 0,
     totalQuestions: 0,
     quizCategories: ["winter"],
-    questionOrder: []
+    questionOrder: [],
+    questionRevealed: false,
+    firstCorrectKey: null,
+    firstCorrectName: ""
   };
 
   let connectTimer = null;
@@ -115,7 +118,8 @@
       isHost: p.isHost,
       score: p.score,
       answered: p.answered,
-      connected: p.connected
+      connected: p.connected,
+      lastPoints: p.lastPoints || 0
     }));
   }
 
@@ -292,7 +296,10 @@
       currentQuestionIndex: 0,
       totalQuestions: 0,
       quizCategories: ["winter"],
-      questionOrder: []
+      questionOrder: [],
+      questionRevealed: false,
+      firstCorrectKey: null,
+      firstCorrectName: ""
     };
   }
 
@@ -409,6 +416,7 @@
           answered: existing.answered,
           lastAnsweredIndex: existing.lastAnsweredIndex,
           lastSelectedIndex: existing.lastSelectedIndex,
+          lastPoints: existing.lastPoints || 0,
           answers: existing.answers || []
         };
       } else {
@@ -418,6 +426,8 @@
           name: joinedName,
           isHost: false,
           score: 0,
+          pendingPoints: 0,
+          lastPoints: 0,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -439,6 +449,9 @@
         totalQuestions: state.totalQuestions,
         quizCategories: state.quizCategories,
         questionOrder: state.questionOrder,
+        questionRevealed: state.questionRevealed,
+        firstCorrectKey: state.firstCorrectKey,
+        firstCorrectName: state.firstCorrectName,
         restoredPlayer
       });
       notifyPlayersUpdated();
@@ -469,17 +482,30 @@
 
     if (msg.type === "answer") {
       const qIndex = Number(msg.questionIndex);
+      if (state.questionRevealed || qIndex !== state.currentQuestionIndex) return nameKey;
       if (player.lastAnsweredIndex === qIndex) return nameKey;
 
       player.lastAnsweredIndex = qIndex;
       player.lastSelectedIndex = Number(msg.selectedIndex);
       player.answered = true;
       player.connected = true;
+
+      let pointsEarned = 0;
       if (msg.isCorrect) {
-        player.score += 1;
+        if (!state.firstCorrectKey) {
+          state.firstCorrectKey = player.key;
+          state.firstCorrectName = player.name;
+          pointsEarned = 2; // +1 correct + 1 first-correct bonus
+        } else {
+          pointsEarned = 1;
+        }
       }
+      // Hold points until all players have answered & host reveals the question
+      player.pendingPoints = pointsEarned;
+      player.lastPoints = 0;
+
       if (msg.answerRecord && typeof msg.answerRecord === "object") {
-        player.answers.push(msg.answerRecord);
+        player.answers.push({ ...msg.answerRecord, pointsEarned });
       }
       notifyPlayersUpdated();
       return nameKey;
@@ -542,6 +568,8 @@
           name: cleanName,
           isHost: true,
           score: 0,
+          pendingPoints: 0,
+          lastPoints: 0,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -818,6 +846,9 @@
             ? msg.quizCategories
             : ["winter"];
         state.questionOrder = Array.isArray(msg.questionOrder) ? msg.questionOrder : [];
+        state.questionRevealed = Boolean(msg.questionRevealed);
+        state.firstCorrectKey = msg.firstCorrectKey || null;
+        state.firstCorrectName = msg.firstCorrectName || "";
         callbacks.onJoined?.(
           roomCode,
           msg.players || [],
@@ -826,7 +857,12 @@
           state.totalQuestions,
           msg.restoredPlayer || null,
           state.questionOrder,
-          state.quizCategories
+          state.quizCategories,
+          {
+            questionRevealed: state.questionRevealed,
+            firstCorrectKey: state.firstCorrectKey,
+            firstCorrectName: state.firstCorrectName
+          }
         );
         return;
       }
@@ -846,6 +882,9 @@
       } else if (msg.type === "question") {
         state.phase = "playing";
         state.currentQuestionIndex = Number(msg.index) || 0;
+        state.questionRevealed = false;
+        state.firstCorrectKey = null;
+        state.firstCorrectName = "";
         if (msg.totalQuestions) state.totalQuestions = Number(msg.totalQuestions);
         if (Array.isArray(msg.quizCategories) && msg.quizCategories.length > 0) {
           state.quizCategories = msg.quizCategories;
@@ -860,6 +899,17 @@
           state.questionOrder,
           state.quizCategories
         );
+      } else if (msg.type === "reveal") {
+        state.questionRevealed = true;
+        state.firstCorrectKey = msg.firstCorrectKey || null;
+        state.firstCorrectName = msg.firstCorrectName || "";
+        if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
+        callbacks.onReveal?.({
+          questionIndex: Number(msg.questionIndex),
+          firstCorrectKey: state.firstCorrectKey,
+          firstCorrectName: state.firstCorrectName,
+          players: msg.players || []
+        });
       } else if (msg.type === "results") {
         state.phase = "results";
         if (msg.players) callbacks.onPlayersUpdated?.(msg.players);
@@ -1021,6 +1071,8 @@
           name: targetName,
           isHost: true,
           score: 0,
+          pendingPoints: 0,
+          lastPoints: 0,
           answered: false,
           lastAnsweredIndex: -1,
           lastSelectedIndex: -1,
@@ -1060,6 +1112,9 @@
     if (!state.isHost) return;
     state.phase = "playing";
     state.currentQuestionIndex = 0;
+    state.questionRevealed = false;
+    state.firstCorrectKey = null;
+    state.firstCorrectName = "";
     state.questionOrder = Array.isArray(questionOrder) ? questionOrder : [];
     state.totalQuestions = state.questionOrder.length;
     if (Array.isArray(quizCategories) && quizCategories.length > 0) {
@@ -1067,6 +1122,8 @@
     }
     playersMap.forEach((p) => {
       p.score = 0;
+      p.pendingPoints = 0;
+      p.lastPoints = 0;
       p.answered = false;
       p.lastAnsweredIndex = -1;
       p.lastSelectedIndex = -1;
@@ -1088,8 +1145,13 @@
     if (!state.isHost) return;
     state.phase = "playing";
     state.currentQuestionIndex = index;
+    state.questionRevealed = false;
+    state.firstCorrectKey = null;
+    state.firstCorrectName = "";
     playersMap.forEach((p) => {
       p.answered = false;
+      p.pendingPoints = 0;
+      p.lastPoints = 0;
     });
     const list = getPlayersArray();
     broadcast({
@@ -1103,8 +1165,32 @@
     callbacks.onPlayersUpdated?.(list);
   }
 
+  function hostRevealQuestion() {
+    if (!state.isHost || state.questionRevealed) return null;
+    state.questionRevealed = true;
+    playersMap.forEach((p) => {
+      const earned = Number(p.pendingPoints) || 0;
+      p.score += earned;
+      p.lastPoints = earned;
+      p.pendingPoints = 0;
+    });
+    const list = getPlayersArray();
+    const revealInfo = {
+      questionIndex: state.currentQuestionIndex,
+      firstCorrectKey: state.firstCorrectKey,
+      firstCorrectName: state.firstCorrectName,
+      players: list
+    };
+    broadcast({ type: "reveal", ...revealInfo });
+    callbacks.onPlayersUpdated?.(list);
+    return revealInfo;
+  }
+
   function hostShowResults() {
     if (!state.isHost) return;
+    if (!state.questionRevealed) {
+      hostRevealQuestion();
+    }
     state.phase = "results";
     const list = getPlayersArray();
     broadcast({ type: "results", players: list });
@@ -1116,8 +1202,13 @@
     state.phase = "lobby";
     state.currentQuestionIndex = 0;
     state.questionOrder = [];
+    state.questionRevealed = false;
+    state.firstCorrectKey = null;
+    state.firstCorrectName = "";
     playersMap.forEach((p) => {
       p.score = 0;
+      p.pendingPoints = 0;
+      p.lastPoints = 0;
       p.answered = false;
       p.lastAnsweredIndex = -1;
       p.lastSelectedIndex = -1;
@@ -1135,16 +1226,28 @@
 
   function hostRecordLocalAnswer(questionIndex, selectedIndex, isCorrect, answerRecord) {
     if (!state.isHost) return;
+    if (state.questionRevealed || questionIndex !== state.currentQuestionIndex) return;
     const hostPlayer = playersMap.get(state.playerKey);
     if (!hostPlayer || hostPlayer.lastAnsweredIndex === questionIndex) return;
     hostPlayer.lastAnsweredIndex = questionIndex;
     hostPlayer.lastSelectedIndex = selectedIndex;
     hostPlayer.answered = true;
+
+    let pointsEarned = 0;
     if (isCorrect) {
-      hostPlayer.score += 1;
+      if (!state.firstCorrectKey) {
+        state.firstCorrectKey = hostPlayer.key;
+        state.firstCorrectName = hostPlayer.name;
+        pointsEarned = 2;
+      } else {
+        pointsEarned = 1;
+      }
     }
+    hostPlayer.pendingPoints = pointsEarned;
+    hostPlayer.lastPoints = 0;
+
     if (answerRecord) {
-      hostPlayer.answers.push(answerRecord);
+      hostPlayer.answers.push({ ...answerRecord, pointsEarned });
     }
     notifyPlayersUpdated();
   }
@@ -1181,6 +1284,7 @@
     hostSetTotalQuestions,
     hostStartQuiz,
     hostNextQuestion,
+    hostRevealQuestion,
     hostShowResults,
     hostReturnToLobby,
     hostRecordLocalAnswer,

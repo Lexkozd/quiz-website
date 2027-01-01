@@ -1505,6 +1505,12 @@ body.tv-host-mode .quiz-body {
   pointer-events: none;
 }
 
+.option-btn.selected {
+  transform: scale(1.02);
+  filter: drop-shadow(0 0 14px rgba(59, 130, 246, 0.85))
+    drop-shadow(0 6px 14px rgba(37, 99, 235, 0.3));
+}
+
 .option-btn.correct {
   animation: correctPop 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   filter: drop-shadow(0 0 14px rgba(34, 197, 94, 0.9))
@@ -1553,6 +1559,14 @@ body.tv-host-mode .quiz-body {
   background: var(--correct-bg);
   border-color: var(--correct-border);
   color: var(--correct);
+}
+
+.feedback-box.bonus {
+  box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.7), 0 8px 22px rgba(234, 179, 8, 0.28);
+}
+
+.feedback-box.locked {
+  border-color: rgba(59, 130, 246, 0.65);
 }
 
 .feedback-box.wrong {

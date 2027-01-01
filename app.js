@@ -150,7 +150,9 @@
   let currentIndex = 0;
   let score = 0;
   let answered = false;
-  let tvAnswerRevealed = false;
+  let selectedAnswerIndex = null;
+  let questionRevealed = false;
+  let pendingRevealInfo = null;
   let userAnswers = [];
   let isMultiplayer = false;
   let latestPlayers = [];
@@ -264,14 +266,15 @@
   function checkMultiplayerAllAnswered() {
     if (!isMultiplayer || !mp?.getState().isHost) return;
     if (activeScreen !== quizScreen || !questionMounted) return;
+    if (questionRevealed) return;
 
-    const { answeredCount, totalCount, allAnswered } = getAnsweredStats();
+    const { allAnswered } = getAnsweredStats();
     if (!allAnswered) return;
 
-    if (isTvHost() && !tvAnswerRevealed) {
-      revealTvAnswer();
+    const revealInfo = mp.hostRevealQuestion();
+    if (revealInfo) {
+      applyMultiplayerReveal(revealInfo);
     }
-    keyboardHintEl.textContent = `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`;
   }
 
   const DEFAULT_QUESTION_COUNT = 10;
@@ -566,7 +569,11 @@
 
       const pts = document.createElement("span");
       pts.className = "tv-score-pts";
-      pts.textContent = `⭐ ${player.score}`;
+      const delta =
+        questionRevealed && player.lastPoints > 0
+          ? ` (+${player.lastPoints}${player.lastPoints === 2 ? "⚡" : ""})`
+          : "";
+      pts.textContent = `⭐ ${player.score}${delta}`;
 
       const status = document.createElement("span");
       status.textContent = isOffline ? "💤" : player.answered ? "✅" : "⏳";
@@ -618,7 +625,7 @@
 
       const scoreEl = document.createElement("span");
       scoreEl.className = "podium-score";
-      scoreEl.textContent = `⭐ ${player.score} / ${activeQuestions.length}`;
+      scoreEl.textContent = `⭐ ${player.score} ${player.score === 1 ? "pt" : "pts"}`;
 
       card.appendChild(medalEl);
       card.appendChild(nameEl);
@@ -686,28 +693,36 @@
           chip.className = `mp-player-chip${player.answered ? " answered" : ""}${isOffline ? " offline" : ""}`;
           const icon = player.isHost ? "👑" : "⛄";
           const statusIcon = isOffline ? "💤" : player.answered ? "✅" : "⏳";
-          chip.textContent = `${icon} ${player.name}: ${player.score} ${statusIcon}`;
+          const delta =
+            questionRevealed && player.lastPoints > 0
+              ? ` (+${player.lastPoints}${player.lastPoints === 2 ? "⚡" : ""})`
+              : "";
+          chip.textContent = `${icon} ${player.name}: ${player.score}${delta} ${statusIcon}`;
           mpLiveBarEl.appendChild(chip);
         });
       }
 
-      // Update answered count hint for everyone in multiplayer, and reveal on TV host once all answer
+      // Update answered count hint for everyone in multiplayer, and reveal once all players answer
       const mpState = mp.getState();
       if (activeScreen === quizScreen) {
         const { answeredCount, totalCount, allAnswered } = getAnsweredStats(latestPlayers);
-        if (mpState.isHost && (answered || tvActive)) {
+        if (questionRevealed) {
+          if (mpState.isHost) {
+            keyboardHintEl.textContent = allAnswered
+              ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
+              : "✅ Answer revealed! Press Next when ready";
+          } else {
+            keyboardHintEl.textContent = "⏳ Waiting for host for next question...";
+          }
+        } else if (mpState.isHost && (answered || tvActive)) {
           keyboardHintEl.textContent =
             totalCount === 0
               ? "📺 TV Mode — waiting for players"
-              : allAnswered
-                ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
-                : `👥 ${answeredCount}/${totalCount} answered`;
+              : `👥 ${answeredCount}/${totalCount} answered`;
         } else if (!mpState.isHost && answered) {
-          keyboardHintEl.textContent = allAnswered
-            ? `✅ ${answeredCount}/${totalCount} answered • Waiting for host...`
-            : `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
+          keyboardHintEl.textContent = `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
         }
-        if (mpState.isHost) {
+        if (mpState.isHost && !questionRevealed) {
           checkMultiplayerAllAnswered();
         }
       }
@@ -753,7 +768,7 @@
       left.textContent = `${rank} ${player.name}${youTag}`;
 
       const right = document.createElement("strong");
-      right.textContent = `⭐ ${player.score} / ${activeQuestions.length}`;
+      right.textContent = `⭐ ${player.score} ${player.score === 1 ? "pt" : "pts"}`;
 
       li.appendChild(left);
       li.appendChild(right);
@@ -775,6 +790,9 @@
     currentIndex = 0;
     score = 0;
     answered = false;
+    selectedAnswerIndex = null;
+    questionRevealed = false;
+    pendingRevealInfo = null;
     userAnswers = [];
     document.title = getSelectedTitle();
     showScreen(quizScreen);
@@ -789,7 +807,8 @@
     totalCount,
     restoredAnswerIndex = null,
     questionOrder = null,
-    quizCategories = null
+    quizCategories = null,
+    restoredRevealState = null
   ) {
     if (quizCategories) {
       setQuizCategories(quizCategories, false);
@@ -799,23 +818,26 @@
     } else if (totalCount) {
       applyQuestionCount(totalCount, selectedCategories);
     }
-    if (index === 0 && restoredAnswerIndex === null) {
+    if (index === 0 && restoredAnswerIndex === null && !restoredRevealState?.questionRevealed) {
       score = 0;
       userAnswers = [];
     }
     currentIndex = index;
     answered = false;
+    selectedAnswerIndex = null;
+    questionRevealed = false;
+    pendingRevealInfo = null;
     document.title = getSelectedTitle();
     if (activeScreen !== quizScreen) {
       showScreen(quizScreen);
-      renderQuestion(false, restoredAnswerIndex);
+      renderQuestion(false, restoredAnswerIndex, restoredRevealState);
     } else {
-      renderQuestion(animateSwap, restoredAnswerIndex);
+      renderQuestion(animateSwap, restoredAnswerIndex, restoredRevealState);
     }
     updateMusicButton();
   }
 
-  function renderQuestion(withFadeOut = false, restoredAnswerIndex = null) {
+  function renderQuestion(withFadeOut = false, restoredAnswerIndex = null, restoredRevealState = null) {
     if (questionTransitionTimer) {
       clearTimeout(questionTransitionTimer);
       questionTransitionTimer = null;
@@ -826,7 +848,8 @@
       if (!current) return;
       const tvActive = isTvHost();
       answered = false;
-      tvAnswerRevealed = false;
+      selectedAnswerIndex = null;
+      questionRevealed = false;
 
       questionCounterEl.textContent = `Question ${currentIndex + 1} of ${activeQuestions.length}`;
       scoreCounterEl.textContent = tvActive ? "📺 TV Mode" : `⭐ Score: ${score}`;
@@ -901,13 +924,30 @@
       questionStageEl.classList.add("is-entering");
       questionMounted = true;
 
-      // If player reconnected on a question they already answered, lock in their restored pick
-      if (!tvActive && restoredAnswerIndex !== null && restoredAnswerIndex >= 0) {
-        revealAnswerState(restoredAnswerIndex);
-      }
-
-      // If all connected players answered during transition, update host state now
-      if (isMultiplayer && mp?.getState().isHost) {
+      // Restore locked-in or revealed state if reconnecting mid-question
+      if (isMultiplayer && restoredRevealState?.questionRevealed) {
+        if (!tvActive && restoredAnswerIndex !== null && restoredAnswerIndex >= 0) {
+          selectedAnswerIndex = restoredAnswerIndex;
+          answered = true;
+        }
+        applyMultiplayerReveal({
+          questionIndex: currentIndex,
+          firstCorrectKey: restoredRevealState.firstCorrectKey || null,
+          firstCorrectName: restoredRevealState.firstCorrectName || "",
+          players: latestPlayers
+        });
+      } else if (isMultiplayer && pendingRevealInfo && pendingRevealInfo.questionIndex === currentIndex) {
+        const info = pendingRevealInfo;
+        pendingRevealInfo = null;
+        applyMultiplayerReveal(info);
+      } else if (!tvActive && restoredAnswerIndex !== null && restoredAnswerIndex >= 0) {
+        if (isMultiplayer) {
+          lockMultiplayerAnswer(restoredAnswerIndex);
+        } else {
+          revealAnswerState(restoredAnswerIndex);
+        }
+      } else if (isMultiplayer && mp?.getState().isHost) {
+        // If all connected players answered during transition, reveal now
         checkMultiplayerAllAnswered();
       }
     };
@@ -922,35 +962,152 @@
     }
   }
 
-  function revealTvAnswer() {
-    if (tvAnswerRevealed) return;
-    tvAnswerRevealed = true;
-    const current = activeQuestions[currentIndex];
-    if (!current) return;
-
-    progressFillEl.style.width = `${((currentIndex + 1) / activeQuestions.length) * 100}%`;
+  function lockMultiplayerAnswer(selectedIndex) {
+    answered = true;
+    selectedAnswerIndex = selectedIndex;
 
     const buttons = optionsListEl.querySelectorAll(".option-btn");
     buttons.forEach((btn, idx) => {
       btn.disabled = true;
-      if (idx === current.answerIndex) {
-        btn.classList.add("correct");
+      btn.classList.remove("correct", "wrong", "selected", "dimmed");
+      if (idx === selectedIndex) {
+        btn.classList.add("selected");
       } else {
         btn.classList.add("dimmed");
       }
     });
 
-    feedbackBoxEl.className = "feedback-box correct";
-    feedbackTitleEl.textContent = `✅ Answer: ${current.options[current.answerIndex]}`;
-    feedbackExplanationEl.textContent = current.explanation || "";
+    feedbackBoxEl.className = "feedback-box locked";
+    feedbackTitleEl.textContent = "🔒 Answer Locked In!";
+    feedbackExplanationEl.textContent =
+      "Waiting for everyone to answer before revealing results and scores...";
 
-    nextBtn.textContent =
-      currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
-    nextBtn.classList.remove("hidden");
+    const mpState = mp.getState();
+    const { answeredCount, totalCount } = getAnsweredStats(latestPlayers);
+    updateAnsweredCounterUi(latestPlayers);
+
+    if (mpState.isHost) {
+      nextBtn.textContent = "👀 Reveal Answer";
+      nextBtn.classList.remove("hidden");
+      keyboardHintEl.textContent = `👥 ${answeredCount}/${totalCount} answered`;
+    } else {
+      nextBtn.classList.add("hidden");
+      keyboardHintEl.textContent = `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
+    }
   }
 
+  function applyMultiplayerReveal(revealInfo) {
+    if (questionRevealed) return;
+    const current = activeQuestions[currentIndex];
+    if (!current) return;
+
+    questionRevealed = true;
+    if (Array.isArray(revealInfo?.players)) {
+      latestPlayers = revealInfo.players;
+    }
+
+    const tvActive = isTvHost();
+    const mpState = mp.getState();
+    const myKey = mpState.playerKey;
+    const me = latestPlayers.find((p) => p.key === myKey);
+    if (!tvActive && me) {
+      score = Number(me.score) || 0;
+    }
+
+    progressFillEl.style.width = `${((currentIndex + 1) / activeQuestions.length) * 100}%`;
+
+    const hostAcceptedAnswer = !me || me.answered !== false;
+    const didAnswer = selectedAnswerIndex !== null && selectedAnswerIndex >= 0 && hostAcceptedAnswer;
+    const isCorrect = didAnswer && selectedAnswerIndex === current.answerIndex;
+    if (!hostAcceptedAnswer && userAnswers.length > 0) {
+      const lastEntry = userAnswers[userAnswers.length - 1];
+      if (lastEntry && lastEntry.question === current.question) {
+        userAnswers.pop();
+      }
+    }
+
+    const buttons = optionsListEl.querySelectorAll(".option-btn");
+    buttons.forEach((btn, idx) => {
+      btn.disabled = true;
+      btn.classList.remove("selected", "dimmed", "correct", "wrong");
+      if (idx === current.answerIndex) {
+        btn.classList.add("correct");
+      } else if (!tvActive && didAnswer && idx === selectedAnswerIndex && !isCorrect) {
+        btn.classList.add("wrong");
+      } else {
+        btn.classList.add("dimmed");
+      }
+    });
+
+    const firstKey = revealInfo?.firstCorrectKey || null;
+    const firstName = revealInfo?.firstCorrectName || "";
+    const baseExplanation =
+      current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
+
+    if (tvActive) {
+      feedbackBoxEl.className = "feedback-box correct";
+      feedbackTitleEl.textContent = `✅ Answer: ${current.options[current.answerIndex]}`;
+      feedbackExplanationEl.textContent = firstName
+        ? `⚡ First Correct (+2 pts): ${firstName} • ${baseExplanation}`
+        : baseExplanation;
+    } else {
+      scoreCounterEl.textContent = `⭐ Score: ${score}`;
+      const gotBonus = isCorrect && ((firstKey && firstKey === myKey) || me?.lastPoints === 2);
+      const earned = !didAnswer || !isCorrect ? 0 : gotBonus ? 2 : 1;
+
+      if (didAnswer && userAnswers.length > 0) {
+        const lastEntry = userAnswers[userAnswers.length - 1];
+        if (lastEntry && lastEntry.question === current.question) {
+          lastEntry.pointsEarned = earned;
+        }
+      }
+
+      if (!didAnswer) {
+        feedbackBoxEl.className = "feedback-box wrong";
+        feedbackTitleEl.textContent = "⏰ Answer Revealed (+0 pts)";
+        feedbackExplanationEl.textContent = firstName
+          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
+          : baseExplanation;
+      } else if (gotBonus) {
+        feedbackBoxEl.className = "feedback-box correct bonus";
+        feedbackTitleEl.textContent = "⚡ Correct! First to answer (+2 pts)!";
+        feedbackExplanationEl.textContent = baseExplanation;
+      } else if (isCorrect) {
+        feedbackBoxEl.className = "feedback-box correct";
+        feedbackTitleEl.textContent = "🎉 Correct! (+1 pt)";
+        feedbackExplanationEl.textContent = firstName
+          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
+          : baseExplanation;
+      } else {
+        feedbackBoxEl.className = "feedback-box wrong";
+        feedbackTitleEl.textContent = "❄️ Not quite! (+0 pts)";
+        feedbackExplanationEl.textContent = firstName
+          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
+          : baseExplanation;
+      }
+    }
+
+    renderPlayers(latestPlayers);
+
+    const { answeredCount, totalCount, allAnswered } = getAnsweredStats(latestPlayers);
+    if (mpState.isHost) {
+      nextBtn.textContent =
+        currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+      nextBtn.classList.remove("hidden");
+      keyboardHintEl.textContent = allAnswered
+        ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
+        : "✅ Answer revealed! Press Next when ready";
+    } else {
+      nextBtn.classList.add("hidden");
+      keyboardHintEl.textContent = "⏳ Waiting for host for next question...";
+    }
+  }
+
+  // Solo immediate answer reveal
   function revealAnswerState(selectedIndex) {
     answered = true;
+    selectedAnswerIndex = selectedIndex;
+    questionRevealed = true;
     const current = activeQuestions[currentIndex];
     const isCorrect = selectedIndex === current.answerIndex;
 
@@ -974,40 +1131,17 @@
     feedbackExplanationEl.textContent =
       current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
 
-    if (isMultiplayer) {
-      const mpState = mp.getState();
-      const { answeredCount, totalCount, allAnswered } = getAnsweredStats();
-      updateAnsweredCounterUi(latestPlayers);
-      if (mpState.isHost) {
-        nextBtn.textContent =
-          currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
-        nextBtn.classList.remove("hidden");
-        keyboardHintEl.textContent = allAnswered
-          ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
-          : `👥 ${answeredCount}/${totalCount} answered`;
-        checkMultiplayerAllAnswered();
-      } else {
-        nextBtn.classList.add("hidden");
-        keyboardHintEl.textContent = allAnswered
-          ? `✅ ${answeredCount}/${totalCount} answered • Waiting for host...`
-          : `👥 ${answeredCount}/${totalCount} answered • Waiting for others...`;
-      }
-    } else {
-      nextBtn.textContent =
-        currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
-      nextBtn.classList.remove("hidden");
-      keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
-    }
+    nextBtn.textContent =
+      currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
+    nextBtn.classList.remove("hidden");
+    keyboardHintEl.textContent = "💡 Tip: Press Enter for next";
   }
 
   function selectAnswer(selectedIndex) {
-    if (answered || isTvHost()) return;
+    if (answered || questionRevealed || isTvHost()) return;
 
     const current = activeQuestions[currentIndex];
     const isCorrect = selectedIndex === current.answerIndex;
-    if (isCorrect) {
-      score += 1;
-    }
 
     const answerRecord = {
       question: current.question,
@@ -1018,14 +1152,20 @@
     userAnswers.push(answerRecord);
 
     if (isMultiplayer) {
+      // Lock answer in neutrally FIRST so host recording doesn't get overwritten if host is last to answer
+      lockMultiplayerAnswer(selectedIndex);
       const mpState = mp.getState();
       if (mpState.isHost) {
         mp.hostRecordLocalAnswer(currentIndex, selectedIndex, isCorrect, answerRecord);
       } else {
         mp.sendAnswer(currentIndex, selectedIndex, isCorrect, answerRecord);
       }
+      return;
     }
 
+    if (isCorrect) {
+      score += 1;
+    }
     revealAnswerState(selectedIndex);
   }
 
@@ -1054,9 +1194,11 @@
   }
 
   function handleNextButtonClick() {
-    if (isTvHost() && !tvAnswerRevealed) {
-      revealTvAnswer();
-      keyboardHintEl.textContent = "💡 Press Next Question when ready";
+    if (isMultiplayer && mp?.getState().isHost && !questionRevealed) {
+      const revealInfo = mp.hostRevealQuestion();
+      if (revealInfo) {
+        applyMultiplayerReveal(revealInfo);
+      }
       return;
     }
     nextQuestion();
@@ -1089,10 +1231,21 @@
 
     const tvActive = isTvHost();
     const total = activeQuestions.length || 1;
-    const percent = Math.round((score / total) * 100);
-    resultPercentageEl.textContent = `${percent}%`;
-    resultFractionEl.textContent = `${score} / ${activeQuestions.length}`;
-    resultMessageEl.textContent = getResultMessage(percent);
+    if (isMultiplayer && !tvActive) {
+      const myKey = mp?.getState().playerKey;
+      const me = latestPlayers.find((p) => p.key === myKey);
+      if (me) score = Number(me.score) || 0;
+      const correctCount = userAnswers.filter((a) => a.isCorrect).length;
+      const accuracyPercent = Math.round((correctCount / total) * 100);
+      resultPercentageEl.textContent = `${score} ${score === 1 ? "pt" : "pts"}`;
+      resultFractionEl.textContent = `${correctCount} / ${activeQuestions.length} right`;
+      resultMessageEl.textContent = getResultMessage(accuracyPercent);
+    } else {
+      const percent = Math.round((score / total) * 100);
+      resultPercentageEl.textContent = `${percent}%`;
+      resultFractionEl.textContent = `${score} / ${activeQuestions.length}`;
+      resultMessageEl.textContent = getResultMessage(percent);
+    }
 
     resultHeadingEl.textContent = tvActive ? "🏆 Final Standings" : "Your Results";
     personalScoreSummaryEl.classList.toggle("hidden", tvActive);
@@ -1132,9 +1285,17 @@
 
       const metaEl = document.createElement("p");
       metaEl.className = "review-meta";
-      metaEl.textContent = entry.isCorrect
-        ? `✅ Your answer: ${entry.selectedText}`
-        : `❌ Your answer: ${entry.selectedText} • ✅ Correct: ${entry.correctText}`;
+      if (entry.isCorrect) {
+        if (isMultiplayer && entry.pointsEarned === 2) {
+          metaEl.textContent = `⚡ First! +2 pts • ✅ Your answer: ${entry.selectedText}`;
+        } else if (isMultiplayer && entry.pointsEarned === 1) {
+          metaEl.textContent = `✅ +1 pt • Your answer: ${entry.selectedText}`;
+        } else {
+          metaEl.textContent = `✅ Your answer: ${entry.selectedText}`;
+        }
+      } else {
+        metaEl.textContent = `❌ Your answer: ${entry.selectedText} • ✅ Correct: ${entry.correctText}`;
+      }
 
       item.appendChild(qEl);
       item.appendChild(metaEl);
@@ -1245,7 +1406,8 @@
         totalCount,
         restoredPlayer,
         questionOrder,
-        quizCategories
+        quizCategories,
+        revealState
       ) => {
         setMpButtonsBusy(false);
         setMpStatus(mpStatusEl, "");
@@ -1282,7 +1444,8 @@
             count,
             alreadyAnsweredThis,
             questionOrder,
-            selectedCategories
+            selectedCategories,
+            revealState || null
           );
         } else if (phase === "results") {
           showResults();
@@ -1308,6 +1471,16 @@
           questionOrder,
           quizCategories
         ),
+      onReveal: (revealInfo) => {
+        if (!revealInfo) return;
+        if (activeScreen === quizScreen && revealInfo.questionIndex === currentIndex) {
+          if (questionMounted) {
+            applyMultiplayerReveal(revealInfo);
+          } else {
+            pendingRevealInfo = revealInfo;
+          }
+        }
+      },
       onResults: (players) => {
         renderPlayers(players);
         showResults();
@@ -1597,14 +1770,14 @@
 
     if (activeScreen !== quizScreen || quizScreen.classList.contains("hidden")) return;
 
-    if (!answered && !isTvHost()) {
+    if (!answered && !questionRevealed && !isTvHost()) {
       const num = Number(event.key);
       const current = activeQuestions[currentIndex];
       if (current && num >= 1 && num <= current.options.length) {
         selectAnswer(num - 1);
       }
     } else if (event.key === "Enter") {
-      if (!isMultiplayer || mp.getState().isHost) {
+      if ((!isMultiplayer && answered) || (isMultiplayer && mp.getState().isHost)) {
         event.preventDefault();
         handleNextButtonClick();
       }

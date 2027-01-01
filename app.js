@@ -169,6 +169,123 @@
   let userAnswers = [];
   let isMultiplayer = false;
   let latestPlayers = [];
+  let prevLeaderboardOrder = [];
+  let roundSlideTimer = null;
+
+  function clearRoundSlideTimer() {
+    if (roundSlideTimer) {
+      clearTimeout(roundSlideTimer);
+      roundSlideTimer = null;
+    }
+  }
+
+  function prefersReducedMotion() {
+    return (
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function getOrderRankMap(order) {
+    const map = new Map();
+    order.forEach((key, idx) => map.set(key, idx));
+    return map;
+  }
+
+  function sortPlayersForLeaderboard(players, usePreRoundScore = false) {
+    const prevRank = getOrderRankMap(prevLeaderboardOrder);
+    return [...players].sort((a, b) => {
+      const scoreA = usePreRoundScore
+        ? Math.max(0, (Number(a.score) || 0) - (Number(a.lastPoints) || 0))
+        : Number(a.score) || 0;
+      const scoreB = usePreRoundScore
+        ? Math.max(0, (Number(b.score) || 0) - (Number(b.lastPoints) || 0))
+        : Number(b.score) || 0;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      if (!usePreRoundScore && (b.lastPoints || 0) !== (a.lastPoints || 0)) {
+        return (b.lastPoints || 0) - (a.lastPoints || 0);
+      }
+      const rankA = prevRank.has(a.key) ? prevRank.get(a.key) : Number.MAX_SAFE_INTEGER;
+      const rankB = prevRank.has(b.key) ? prevRank.get(b.key) : Number.MAX_SAFE_INTEGER;
+      if (rankA !== rankB) return rankA - rankB;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+  }
+
+  // Smooth FLIP animation: measures existing rows, reorders DOM nodes in-place, and slides movers up/down
+  function flipReorderList(listEl, orderedKeys, getOrCreateRow) {
+    const existingRows = new Map();
+    const oldRects = new Map();
+    const oldIndices = new Map();
+
+    Array.from(listEl.children).forEach((child, idx) => {
+      const key = child.dataset?.playerKey;
+      if (!key) return;
+      existingRows.set(key, child);
+      oldIndices.set(key, idx);
+      oldRects.set(key, child.getBoundingClientRect());
+    });
+
+    // Clear any stale non-player placeholder (e.g. empty message)
+    Array.from(listEl.children).forEach((child) => {
+      const key = child.dataset?.playerKey;
+      if (!key || !orderedKeys.includes(key)) {
+        child.remove();
+      }
+    });
+
+    const nodes = orderedKeys.map((key, newIdx) => {
+      const oldIdx = oldIndices.has(key) ? oldIndices.get(key) : newIdx;
+      const shift = oldIdx - newIdx; // > 0 moved up, < 0 moved down
+      const row = getOrCreateRow(key, existingRows.get(key) || null, newIdx, shift);
+      row.dataset.playerKey = key;
+      listEl.appendChild(row);
+      return { key, row, shift };
+    });
+
+    if (prefersReducedMotion()) return;
+
+    const moving = [];
+    nodes.forEach(({ key, row, shift }) => {
+      const prevRect = oldRects.get(key);
+      if (!prevRect) return;
+      const nextRect = row.getBoundingClientRect();
+      const dy = prevRect.top - nextRect.top;
+      if (Math.abs(dy) > 1) {
+        moving.push({ row, dy, shift });
+      }
+    });
+
+    if (moving.length === 0) return;
+
+    // Invert: snap to previous visual Y position with transitions disabled
+    moving.forEach(({ row, dy, shift }) => {
+      row.classList.remove("is-sliding", "moved-up", "moved-down");
+      row.classList.add("is-flipping");
+      if (shift > 0) row.classList.add("moved-up");
+      else if (shift < 0) row.classList.add("moved-down");
+      row.style.transform = `translateY(${dy}px)`;
+    });
+
+    // Force layout flush before enabling transition
+    void listEl.offsetHeight;
+
+    // Play: smoothly slide to final Y position
+    requestAnimationFrame(() => {
+      moving.forEach(({ row }) => {
+        row.classList.remove("is-flipping");
+        row.classList.add("is-sliding");
+        row.style.transform = "translateY(0)";
+      });
+
+      setTimeout(() => {
+        moving.forEach(({ row }) => {
+          row.classList.remove("is-sliding", "moved-up", "moved-down");
+          row.style.transform = "";
+        });
+      }, 780);
+    });
+  }
 
   function isTvHost() {
     return Boolean(isMultiplayer && mp?.getState().isHost && mp?.getState().hostSpectator);
@@ -557,11 +674,11 @@
         ? "⏳ Waiting for players..."
         : `👥 ${answeredCount} / ${connected.length} Answered`;
 
-    const sorted = [...players].sort((a, b) => b.score - a.score);
+    const sorted = sortPlayersForLeaderboard(players, false);
     const medals = ["🥇", "🥈", "🥉"];
 
-    tvLeaderboardListEl.innerHTML = "";
     if (sorted.length === 0) {
+      tvLeaderboardListEl.innerHTML = "";
       const empty = document.createElement("li");
       empty.className = "tv-empty-row";
       empty.textContent = "No players in room yet.";
@@ -569,36 +686,43 @@
       return;
     }
 
-    sorted.forEach((player, idx) => {
-      const li = document.createElement("li");
-      const isOffline = player.connected === false;
-      li.className = `tv-score-row${player.answered ? " answered" : ""}${isOffline ? " offline" : ""}`;
+    const byKey = new Map(sorted.map((p) => [p.key, p]));
+    flipReorderList(
+      tvLeaderboardListEl,
+      sorted.map((p) => p.key),
+      (key, existingLi, idx) => {
+        const player = byKey.get(key);
+        const li = existingLi || document.createElement("li");
+        const isOffline = player.connected === false;
+        li.className = `tv-score-row${player.answered ? " answered" : ""}${isOffline ? " offline" : ""}`;
+        li.innerHTML = "";
 
-      const left = document.createElement("span");
-      left.className = "tv-score-left";
-      const rank = medals[idx] || `#${idx + 1}`;
-      left.textContent = `${rank} ${player.name}`;
+        const left = document.createElement("span");
+        left.className = "tv-score-left";
+        const rank = medals[idx] || `#${idx + 1}`;
+        left.textContent = `${rank} ${player.name}`;
 
-      const right = document.createElement("span");
-      right.className = "tv-score-right";
+        const right = document.createElement("span");
+        right.className = "tv-score-right";
 
-      const pts = document.createElement("span");
-      pts.className = "tv-score-pts";
-      const delta =
-        questionRevealed && player.lastPoints > 0
-          ? ` (+${player.lastPoints}${player.lastPoints === 2 ? "⚡" : ""})`
-          : "";
-      pts.textContent = `⭐ ${player.score}${delta}`;
+        const pts = document.createElement("span");
+        pts.className = "tv-score-pts";
+        const delta =
+          questionRevealed && player.lastPoints > 0
+            ? ` (+${player.lastPoints}${player.lastPoints === 2 ? "⚡" : ""})`
+            : "";
+        pts.textContent = `⭐ ${player.score}${delta}`;
 
-      const status = document.createElement("span");
-      status.textContent = isOffline ? "💤" : player.answered ? "✅" : "⏳";
+        const status = document.createElement("span");
+        status.textContent = isOffline ? "💤" : player.answered ? "✅" : "⏳";
 
-      right.appendChild(pts);
-      right.appendChild(status);
-      li.appendChild(left);
-      li.appendChild(right);
-      tvLeaderboardListEl.appendChild(li);
-    });
+        right.appendChild(pts);
+        right.appendChild(status);
+        li.appendChild(left);
+        li.appendChild(right);
+        return li;
+      }
+    );
   }
 
   function renderTvPodium(players) {
@@ -747,9 +871,9 @@
       tvScoreboardEl.classList.add("hidden");
     }
 
-    // Update round leaderboard if currently viewing between-round screen
-    if (isMultiplayer && activeScreen === roundResultScreen) {
-      renderRoundLeaderboard(latestPlayers);
+    // Update round leaderboard if currently viewing between-round screen (unless initial slide is pending)
+    if (isMultiplayer && activeScreen === roundResultScreen && !roundSlideTimer) {
+      renderRoundLeaderboard(latestPlayers, { animateReveal: false });
     }
 
     // Update leaderboard & podium if currently on results screen
@@ -761,20 +885,65 @@
     }
   }
 
-  function renderRoundLeaderboard(players) {
-    const sorted = [...players].sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score;
-      if ((b.lastPoints || 0) !== (a.lastPoints || 0)) {
-        return (b.lastPoints || 0) - (a.lastPoints || 0);
-      }
-      return String(a.name || "").localeCompare(String(b.name || ""));
-    });
+  function populateRoundLeaderboardRow(li, player, idx, { showRoundGain, displayScore, shift }) {
     const myKey = mp?.getState().playerKey;
     const tvActive = isTvHost();
     const medals = ["🥇", "🥈", "🥉"];
+    const isMe = !tvActive && player.key === myKey;
+    const isOffline = player.connected === false;
 
-    roundLeaderboardListEl.innerHTML = "";
-    if (sorted.length === 0) {
+    li.className = `round-lb-row${idx === 0 ? " rank-1" : ""}${isMe ? " is-me" : ""}${isOffline ? " offline" : ""}`;
+    li.innerHTML = "";
+
+    const left = document.createElement("div");
+    left.className = "round-lb-left";
+
+    const rankEl = document.createElement("span");
+    rankEl.className = "round-lb-rank";
+    rankEl.textContent = medals[idx] || `#${idx + 1}`;
+
+    const nameEl = document.createElement("span");
+    nameEl.className = "round-lb-name";
+    const youTag = isMe ? " (You)" : "";
+    const offlineTag = isOffline ? " 💤" : "";
+    nameEl.textContent = `${player.name}${youTag}${offlineTag}`;
+
+    left.appendChild(rankEl);
+    left.appendChild(nameEl);
+
+    if (shift && shift !== 0) {
+      const shiftEl = document.createElement("span");
+      shiftEl.className = `round-lb-shift ${shift > 0 ? "up" : "down"}`;
+      shiftEl.textContent = shift > 0 ? `▲${shift}` : `▼${Math.abs(shift)}`;
+      left.appendChild(shiftEl);
+    }
+
+    const right = document.createElement("div");
+    right.className = "round-lb-right";
+
+    const gained = Number(player.lastPoints) || 0;
+    if (showRoundGain && gained > 0) {
+      const deltaEl = document.createElement("span");
+      deltaEl.className = `round-lb-delta ${gained >= 2 ? "bonus" : "gain"}`;
+      deltaEl.textContent = gained >= 2 ? `+${gained} ⚡` : `+${gained}`;
+      right.appendChild(deltaEl);
+    }
+
+    const scoreEl = document.createElement("strong");
+    scoreEl.className = "round-lb-score";
+    scoreEl.textContent = `⭐ ${displayScore} ${displayScore === 1 ? "pt" : "pts"}`;
+    right.appendChild(scoreEl);
+
+    li.appendChild(left);
+    li.appendChild(right);
+  }
+
+  function renderRoundLeaderboard(players, { animateReveal = false } = {}) {
+    clearRoundSlideTimer();
+
+    const afterSorted = sortPlayersForLeaderboard(players, false);
+    if (afterSorted.length === 0) {
+      roundLeaderboardListEl.innerHTML = "";
       const empty = document.createElement("li");
       empty.className = "tv-empty-row";
       empty.textContent = "No players in room yet.";
@@ -782,49 +951,92 @@
       return;
     }
 
-    sorted.forEach((player, idx) => {
-      const li = document.createElement("li");
-      const isMe = !tvActive && player.key === myKey;
-      const isOffline = player.connected === false;
-      li.className = `round-lb-row${idx === 0 ? " rank-1" : ""}${isMe ? " is-me" : ""}${isOffline ? " offline" : ""}`;
-      li.style.animationDelay = `${idx * 55}ms`;
+    const beforeSorted = sortPlayersForLeaderboard(players, true);
+    const hasRankChange =
+      animateReveal &&
+      !prefersReducedMotion() &&
+      afterSorted.some((p, idx) => beforeSorted[idx]?.key !== p.key);
 
-      const left = document.createElement("div");
-      left.className = "round-lb-left";
+    if (hasRankChange) {
+      // Phase 1: Render pre-round standings so the user sees starting positions when screen fades in
+      roundLeaderboardListEl.innerHTML = "";
+      beforeSorted.forEach((player, idx) => {
+        const li = document.createElement("li");
+        li.dataset.playerKey = player.key;
+        const prevScore = Math.max(0, (Number(player.score) || 0) - (Number(player.lastPoints) || 0));
+        populateRoundLeaderboardRow(li, player, idx, {
+          showRoundGain: false,
+          displayScore: prevScore,
+          shift: 0
+        });
+        li.style.animationDelay = `${idx * 45}ms`;
+        roundLeaderboardListEl.appendChild(li);
+      });
 
-      const rankEl = document.createElement("span");
-      rankEl.className = "round-lb-rank";
-      rankEl.textContent = medals[idx] || `#${idx + 1}`;
+      // Record new order right away so even fast host skips keep accurate standings for next round
+      prevLeaderboardOrder = afterSorted.map((p) => p.key);
 
-      const nameEl = document.createElement("span");
-      nameEl.className = "round-lb-name";
-      const youTag = isMe ? " (You)" : "";
-      const offlineTag = isOffline ? " 💤" : "";
-      nameEl.textContent = `${player.name}${youTag}${offlineTag}`;
+      // Phase 2: Once the screen has faded in, FLIP-slide players up/down into their new positions
+      roundSlideTimer = setTimeout(() => {
+        roundSlideTimer = null;
+        if (activeScreen !== roundResultScreen) return;
+        const latestAfter = sortPlayersForLeaderboard(latestPlayers, false);
+        const byKey = new Map(latestAfter.map((p) => [p.key, p]));
+        flipReorderList(
+          roundLeaderboardListEl,
+          latestAfter.map((p) => p.key),
+          (key, existingLi, newIdx, shift) => {
+            const player = byKey.get(key);
+            const li = existingLi || document.createElement("li");
+            populateRoundLeaderboardRow(li, player, newIdx, {
+              showRoundGain: true,
+              displayScore: Number(player.score) || 0,
+              shift
+            });
+            return li;
+          }
+        );
+        prevLeaderboardOrder = latestAfter.map((p) => p.key);
+      }, 650);
+      return;
+    }
 
-      left.appendChild(rankEl);
-      left.appendChild(nameEl);
+    // No rank change (or live update on screen): FLIP in-place if rows exist, else fresh render
+    const byKey = new Map(afterSorted.map((p) => [p.key, p]));
+    const hasExistingPlayerRows =
+      roundLeaderboardListEl.children.length > 0 &&
+      Boolean(roundLeaderboardListEl.firstElementChild?.dataset?.playerKey);
 
-      const right = document.createElement("div");
-      right.className = "round-lb-right";
-
-      const gained = Number(player.lastPoints) || 0;
-      if (gained > 0) {
-        const deltaEl = document.createElement("span");
-        deltaEl.className = `round-lb-delta ${gained >= 2 ? "bonus" : "gain"}`;
-        deltaEl.textContent = gained >= 2 ? `+${gained} ⚡` : `+${gained}`;
-        right.appendChild(deltaEl);
-      }
-
-      const scoreEl = document.createElement("strong");
-      scoreEl.className = "round-lb-score";
-      scoreEl.textContent = `⭐ ${player.score} ${player.score === 1 ? "pt" : "pts"}`;
-      right.appendChild(scoreEl);
-
-      li.appendChild(left);
-      li.appendChild(right);
-      roundLeaderboardListEl.appendChild(li);
-    });
+    if (hasExistingPlayerRows && !animateReveal) {
+      flipReorderList(
+        roundLeaderboardListEl,
+        afterSorted.map((p) => p.key),
+        (key, existingLi, newIdx, shift) => {
+          const player = byKey.get(key);
+          const li = existingLi || document.createElement("li");
+          populateRoundLeaderboardRow(li, player, newIdx, {
+            showRoundGain: true,
+            displayScore: Number(player.score) || 0,
+            shift
+          });
+          return li;
+        }
+      );
+    } else {
+      roundLeaderboardListEl.innerHTML = "";
+      afterSorted.forEach((player, idx) => {
+        const li = document.createElement("li");
+        li.dataset.playerKey = player.key;
+        populateRoundLeaderboardRow(li, player, idx, {
+          showRoundGain: true,
+          displayScore: Number(player.score) || 0,
+          shift: 0
+        });
+        li.style.animationDelay = `${idx * 55}ms`;
+        roundLeaderboardListEl.appendChild(li);
+      });
+    }
+    prevLeaderboardOrder = afterSorted.map((p) => p.key);
   }
 
   function renderLeaderboard(players) {
@@ -866,6 +1078,8 @@
   function startSoloQuiz() {
     const pool = getCurrentPool();
     if (pool.length === 0) return;
+    clearRoundSlideTimer();
+    prevLeaderboardOrder = [];
     isMultiplayer = false;
     mp?.leaveRoom();
     syncTvHostUi();
@@ -904,9 +1118,11 @@
     } else if (totalCount) {
       applyQuestionCount(totalCount, selectedCategories);
     }
+    clearRoundSlideTimer();
     if (index === 0 && restoredAnswerIndex === null && !restoredRevealState?.questionRevealed) {
       score = 0;
       userAnswers = [];
+      prevLeaderboardOrder = latestPlayers.map((p) => p.key);
     }
     currentIndex = index;
     answered = false;
@@ -921,12 +1137,15 @@
         selectedAnswerIndex = restoredAnswerIndex;
         answered = true;
       }
-      applyMultiplayerReveal({
-        questionIndex: currentIndex,
-        firstCorrectKey: restoredRevealState.firstCorrectKey || null,
-        firstCorrectName: restoredRevealState.firstCorrectName || "",
-        players: latestPlayers
-      });
+      applyMultiplayerReveal(
+        {
+          questionIndex: currentIndex,
+          firstCorrectKey: restoredRevealState.firstCorrectKey || null,
+          firstCorrectName: restoredRevealState.firstCorrectName || "",
+          players: latestPlayers
+        },
+        { animateLeaderboard: false }
+      );
       updateMusicButton();
       return;
     }
@@ -1099,7 +1318,7 @@
     }
   }
 
-  function applyMultiplayerReveal(revealInfo) {
+  function applyMultiplayerReveal(revealInfo, { animateLeaderboard = true } = {}) {
     if (questionRevealed) return;
     const current = activeQuestions[currentIndex];
     if (!current) return;
@@ -1230,7 +1449,7 @@
       }
     }
 
-    renderRoundLeaderboard(latestPlayers);
+    renderRoundLeaderboard(latestPlayers, { animateReveal: animateLeaderboard });
 
     const isLastQuestion = currentIndex === activeQuestions.length - 1;
     if (mpState.isHost) {
@@ -1373,6 +1592,7 @@
   }
 
   function showResults() {
+    clearRoundSlideTimer();
     showScreen(resultScreen);
 
     const tvActive = isTvHost();
@@ -1459,6 +1679,8 @@
   }
 
   function enterLobby(roomCode, isHost, players, totalCount, quizCategories) {
+    clearRoundSlideTimer();
+    prevLeaderboardOrder = [];
     isMultiplayer = true;
     if (quizCategories) {
       setQuizCategories(quizCategories, false);
@@ -1643,6 +1865,8 @@
         );
       },
       onHostDisconnected: () => {
+        clearRoundSlideTimer();
+        prevLeaderboardOrder = [];
         stopHostMusic();
         isMultiplayer = false;
         latestPlayers = [];
@@ -1682,6 +1906,8 @@
   }
 
   function handleLeaveRoom() {
+    clearRoundSlideTimer();
+    prevLeaderboardOrder = [];
     closeExitModal();
     mp?.leaveRoom();
     isMultiplayer = false;

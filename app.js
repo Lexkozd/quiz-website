@@ -22,8 +22,9 @@
   const startScreen = document.getElementById("start-screen");
   const lobbyScreen = document.getElementById("lobby-screen");
   const quizScreen = document.getElementById("quiz-screen");
+  const roundResultScreen = document.getElementById("round-result-screen");
   const resultScreen = document.getElementById("result-screen");
-  const allScreens = [startScreen, lobbyScreen, quizScreen, resultScreen];
+  const allScreens = [startScreen, lobbyScreen, quizScreen, roundResultScreen, resultScreen];
 
   // Start screen elements
   const quizTitleEl = document.getElementById("quiz-title");
@@ -85,6 +86,18 @@
   const tvRoomBadgeEl = document.getElementById("tv-room-badge");
   const tvAnsweredStatusEl = document.getElementById("tv-answered-status");
   const tvLeaderboardListEl = document.getElementById("tv-leaderboard-list");
+
+  // Round result screen elements (multiplayer between questions)
+  const roundBadgeEl = document.getElementById("round-badge");
+  const roundPointsPillEl = document.getElementById("round-points-pill");
+  const roundVerdictBannerEl = document.getElementById("round-verdict-banner");
+  const roundVerdictTitleEl = document.getElementById("round-verdict-title");
+  const roundCorrectAnswerEl = document.getElementById("round-correct-answer");
+  const roundVerdictDetailEl = document.getElementById("round-verdict-detail");
+  const roundFastestCalloutEl = document.getElementById("round-fastest-callout");
+  const roundLeaderboardListEl = document.getElementById("round-leaderboard-list");
+  const roundNextBtn = document.getElementById("round-next-btn");
+  const roundWaitMsgEl = document.getElementById("round-wait-msg");
 
   // Result screen elements
   const resultHeadingEl = document.getElementById("result-heading");
@@ -469,8 +482,10 @@
   // Smooth fade-out / fade-in screen switcher
   function showScreen(screenToShow) {
     const isQuiz = screenToShow === quizScreen;
-    document.body.classList.toggle("bg-blurred", isQuiz);
+    const isRoundResult = screenToShow === roundResultScreen;
+    document.body.classList.toggle("bg-blurred", isQuiz || isRoundResult);
     document.body.classList.toggle("quiz-mode", isQuiz);
+    document.body.classList.toggle("round-result-mode", isRoundResult);
     exitBtn.classList.toggle("hidden", screenToShow === startScreen);
     if (screenToShow === startScreen) {
       document.title = QUIZ_CATALOG.winter.title;
@@ -732,6 +747,11 @@
       tvScoreboardEl.classList.add("hidden");
     }
 
+    // Update round leaderboard if currently viewing between-round screen
+    if (isMultiplayer && activeScreen === roundResultScreen) {
+      renderRoundLeaderboard(latestPlayers);
+    }
+
     // Update leaderboard & podium if currently on results screen
     if (isMultiplayer && activeScreen === resultScreen) {
       renderLeaderboard(latestPlayers);
@@ -739,6 +759,72 @@
         renderTvPodium(latestPlayers);
       }
     }
+  }
+
+  function renderRoundLeaderboard(players) {
+    const sorted = [...players].sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if ((b.lastPoints || 0) !== (a.lastPoints || 0)) {
+        return (b.lastPoints || 0) - (a.lastPoints || 0);
+      }
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+    const myKey = mp?.getState().playerKey;
+    const tvActive = isTvHost();
+    const medals = ["🥇", "🥈", "🥉"];
+
+    roundLeaderboardListEl.innerHTML = "";
+    if (sorted.length === 0) {
+      const empty = document.createElement("li");
+      empty.className = "tv-empty-row";
+      empty.textContent = "No players in room yet.";
+      roundLeaderboardListEl.appendChild(empty);
+      return;
+    }
+
+    sorted.forEach((player, idx) => {
+      const li = document.createElement("li");
+      const isMe = !tvActive && player.key === myKey;
+      const isOffline = player.connected === false;
+      li.className = `round-lb-row${idx === 0 ? " rank-1" : ""}${isMe ? " is-me" : ""}${isOffline ? " offline" : ""}`;
+      li.style.animationDelay = `${idx * 55}ms`;
+
+      const left = document.createElement("div");
+      left.className = "round-lb-left";
+
+      const rankEl = document.createElement("span");
+      rankEl.className = "round-lb-rank";
+      rankEl.textContent = medals[idx] || `#${idx + 1}`;
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "round-lb-name";
+      const youTag = isMe ? " (You)" : "";
+      const offlineTag = isOffline ? " 💤" : "";
+      nameEl.textContent = `${player.name}${youTag}${offlineTag}`;
+
+      left.appendChild(rankEl);
+      left.appendChild(nameEl);
+
+      const right = document.createElement("div");
+      right.className = "round-lb-right";
+
+      const gained = Number(player.lastPoints) || 0;
+      if (gained > 0) {
+        const deltaEl = document.createElement("span");
+        deltaEl.className = `round-lb-delta ${gained >= 2 ? "bonus" : "gain"}`;
+        deltaEl.textContent = gained >= 2 ? `+${gained} ⚡` : `+${gained}`;
+        right.appendChild(deltaEl);
+      }
+
+      const scoreEl = document.createElement("strong");
+      scoreEl.className = "round-lb-score";
+      scoreEl.textContent = `⭐ ${player.score} ${player.score === 1 ? "pt" : "pts"}`;
+      right.appendChild(scoreEl);
+
+      li.appendChild(left);
+      li.appendChild(right);
+      roundLeaderboardListEl.appendChild(li);
+    });
   }
 
   function renderLeaderboard(players) {
@@ -828,6 +914,23 @@
     questionRevealed = false;
     pendingRevealInfo = null;
     document.title = getSelectedTitle();
+
+    // If reconnecting while room is already on the Round Results screen, go straight there
+    if (restoredRevealState?.questionRevealed) {
+      if (!isTvHost() && restoredAnswerIndex !== null && restoredAnswerIndex >= 0) {
+        selectedAnswerIndex = restoredAnswerIndex;
+        answered = true;
+      }
+      applyMultiplayerReveal({
+        questionIndex: currentIndex,
+        firstCorrectKey: restoredRevealState.firstCorrectKey || null,
+        firstCorrectName: restoredRevealState.firstCorrectName || "",
+        players: latestPlayers
+      });
+      updateMusicButton();
+      return;
+    }
+
     if (activeScreen !== quizScreen) {
       showScreen(quizScreen);
       renderQuestion(false, restoredAnswerIndex, restoredRevealState);
@@ -1041,19 +1144,16 @@
 
     const firstKey = revealInfo?.firstCorrectKey || null;
     const firstName = revealInfo?.firstCorrectName || "";
-    const baseExplanation =
-      current.explanation || `The correct answer is "${current.options[current.answerIndex]}".`;
+    const baseExplanation = current.explanation || "";
+    const correctOptionText = current.options[current.answerIndex];
 
-    if (tvActive) {
-      feedbackBoxEl.className = "feedback-box correct";
-      feedbackTitleEl.textContent = `✅ Answer: ${current.options[current.answerIndex]}`;
-      feedbackExplanationEl.textContent = firstName
-        ? `⚡ First Correct (+2 pts): ${firstName} • ${baseExplanation}`
-        : baseExplanation;
-    } else {
+    let gotBonus = false;
+    let earned = 0;
+
+    if (!tvActive) {
       scoreCounterEl.textContent = `⭐ Score: ${score}`;
-      const gotBonus = isCorrect && ((firstKey && firstKey === myKey) || me?.lastPoints === 2);
-      const earned = !didAnswer || !isCorrect ? 0 : gotBonus ? 2 : 1;
+      gotBonus = isCorrect && ((firstKey && firstKey === myKey) || me?.lastPoints === 2);
+      earned = !didAnswer || !isCorrect ? 0 : gotBonus ? 2 : 1;
 
       if (didAnswer && userAnswers.length > 0) {
         const lastEntry = userAnswers[userAnswers.length - 1];
@@ -1061,46 +1161,92 @@
           lastEntry.pointsEarned = earned;
         }
       }
+    }
 
-      if (!didAnswer) {
-        feedbackBoxEl.className = "feedback-box wrong";
-        feedbackTitleEl.textContent = "⏰ Answer Revealed (+0 pts)";
-        feedbackExplanationEl.textContent = firstName
-          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
-          : baseExplanation;
-      } else if (gotBonus) {
-        feedbackBoxEl.className = "feedback-box correct bonus";
-        feedbackTitleEl.textContent = "⚡ Correct! First to answer (+2 pts)!";
-        feedbackExplanationEl.textContent = baseExplanation;
-      } else if (isCorrect) {
-        feedbackBoxEl.className = "feedback-box correct";
-        feedbackTitleEl.textContent = "🎉 Correct! (+1 pt)";
-        feedbackExplanationEl.textContent = firstName
-          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
-          : baseExplanation;
+    // Populate the dedicated between-round screen (verdict + large-scale leaderboard)
+    roundBadgeEl.textContent = `Round ${currentIndex + 1} of ${activeQuestions.length}`;
+
+    if (tvActive) {
+      roundPointsPillEl.classList.add("hidden");
+      roundVerdictBannerEl.className = "round-verdict-banner tv-reveal";
+      roundVerdictTitleEl.textContent = `✅ ${correctOptionText}`;
+      roundCorrectAnswerEl.textContent = current.question;
+      if (baseExplanation) {
+        roundVerdictDetailEl.textContent = baseExplanation;
+        roundVerdictDetailEl.classList.remove("hidden");
       } else {
-        feedbackBoxEl.className = "feedback-box wrong";
-        feedbackTitleEl.textContent = "❄️ Not quite! (+0 pts)";
-        feedbackExplanationEl.textContent = firstName
-          ? `⚡ Fastest (+2 pts): ${firstName} • ${baseExplanation}`
-          : baseExplanation;
+        roundVerdictDetailEl.classList.add("hidden");
+      }
+      if (firstName) {
+        roundFastestCalloutEl.textContent = `⚡ First Correct (+2 pts): ${firstName}`;
+        roundFastestCalloutEl.classList.remove("hidden");
+      } else {
+        roundFastestCalloutEl.textContent = "❄️ Nobody got this one right!";
+        roundFastestCalloutEl.classList.remove("hidden");
+      }
+    } else {
+      roundPointsPillEl.classList.remove("hidden");
+      if (!didAnswer) {
+        roundPointsPillEl.className = "round-points-pill wrong";
+        roundPointsPillEl.textContent = "+0 pts";
+        roundVerdictBannerEl.className = "round-verdict-banner wrong";
+        roundVerdictTitleEl.textContent = "⏰ No Answer";
+        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+      } else if (gotBonus) {
+        roundPointsPillEl.className = "round-points-pill bonus";
+        roundPointsPillEl.textContent = "+2 pts ⚡";
+        roundVerdictBannerEl.className = "round-verdict-banner correct bonus";
+        roundVerdictTitleEl.textContent = "⚡ First Correct!";
+        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+      } else if (isCorrect) {
+        roundPointsPillEl.className = "round-points-pill correct";
+        roundPointsPillEl.textContent = "+1 pt";
+        roundVerdictBannerEl.className = "round-verdict-banner correct";
+        roundVerdictTitleEl.textContent = "🎉 You Got It Right!";
+        roundCorrectAnswerEl.textContent = `✅ Correct Answer: ${correctOptionText}`;
+      } else {
+        roundPointsPillEl.className = "round-points-pill wrong";
+        roundPointsPillEl.textContent = "+0 pts";
+        roundVerdictBannerEl.className = "round-verdict-banner wrong";
+        roundVerdictTitleEl.textContent = "❄️ Wrong Answer";
+        roundCorrectAnswerEl.textContent = `❌ You picked: ${current.options[selectedAnswerIndex]}  •  ✅ Correct: ${correctOptionText}`;
+      }
+
+      if (baseExplanation) {
+        roundVerdictDetailEl.textContent = baseExplanation;
+        roundVerdictDetailEl.classList.remove("hidden");
+      } else {
+        roundVerdictDetailEl.classList.add("hidden");
+      }
+
+      if (gotBonus) {
+        roundFastestCalloutEl.textContent = "⚡ Speed Bonus! You were first to get it right (+2 pts)";
+        roundFastestCalloutEl.classList.remove("hidden");
+      } else if (firstName) {
+        roundFastestCalloutEl.textContent = `⚡ Fastest (+2 pts): ${firstName}`;
+        roundFastestCalloutEl.classList.remove("hidden");
+      } else {
+        roundFastestCalloutEl.classList.add("hidden");
       }
     }
 
-    renderPlayers(latestPlayers);
+    renderRoundLeaderboard(latestPlayers);
 
-    const { answeredCount, totalCount, allAnswered } = getAnsweredStats(latestPlayers);
+    const isLastQuestion = currentIndex === activeQuestions.length - 1;
     if (mpState.isHost) {
-      nextBtn.textContent =
-        currentIndex === activeQuestions.length - 1 ? "🏆 See Results" : "Next Question ➡️";
-      nextBtn.classList.remove("hidden");
-      keyboardHintEl.textContent = allAnswered
-        ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
-        : "✅ Answer revealed! Press Next when ready";
+      roundNextBtn.textContent = isLastQuestion ? "🏆 See Final Results" : "Next Question ➡️";
+      roundNextBtn.classList.remove("hidden");
+      roundWaitMsgEl.classList.add("hidden");
     } else {
-      nextBtn.classList.add("hidden");
-      keyboardHintEl.textContent = "⏳ Waiting for host for next question...";
+      roundNextBtn.classList.add("hidden");
+      roundWaitMsgEl.textContent = isLastQuestion
+        ? "⏳ Waiting for host to show final results..."
+        : "⏳ Waiting for host for next question...";
+      roundWaitMsgEl.classList.remove("hidden");
     }
+
+    renderPlayers(latestPlayers);
+    showScreen(roundResultScreen);
   }
 
   // Solo immediate answer reveal
@@ -1728,6 +1874,7 @@
 
   leaveRoomBtn.addEventListener("click", openExitModal);
   nextBtn.addEventListener("click", handleNextButtonClick);
+  roundNextBtn.addEventListener("click", nextQuestion);
 
   restartBtn.addEventListener("click", () => {
     if (isMultiplayer) {
@@ -1764,6 +1911,17 @@
       if (event.key === "Escape") {
         event.preventDefault();
         closeExitModal();
+      }
+      return;
+    }
+
+    if (
+      activeScreen === roundResultScreen &&
+      !roundResultScreen.classList.contains("hidden")
+    ) {
+      if (event.key === "Enter" && isMultiplayer && mp.getState().isHost) {
+        event.preventDefault();
+        nextQuestion();
       }
       return;
     }

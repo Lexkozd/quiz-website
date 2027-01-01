@@ -490,12 +490,24 @@ body.quiz-mode .app {
   max-width: 920px;
 }
 
+body.round-result-mode .app {
+  max-width: 860px;
+}
+
 body.tv-host-mode.quiz-mode .app {
   max-width: 1260px;
 }
 
+body.tv-host-mode.round-result-mode .app {
+  max-width: 1020px;
+}
+
 body.tv-host-mode .quiz-card {
   max-width: 680px;
+}
+
+body.tv-host-mode .round-result-card {
+  max-width: 100%;
 }
 
 /* Screen Fade-In / Fade-Out Transitions */
@@ -1747,6 +1759,262 @@ body.tv-host-mode .quiz-body {
   background: var(--primary-soft);
 }
 
+/* Round Results Screen (Multiplayer between questions) */
+.round-result-card {
+  max-width: 100%;
+  padding: 32px 34px;
+  gap: 22px;
+}
+
+.round-result-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.round-points-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 16px;
+  border-radius: 999px;
+  font-size: 1.35rem;
+  letter-spacing: 0.03em;
+  border: 2px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.round-points-pill.correct {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+  color: var(--correct);
+}
+
+.round-points-pill.bonus {
+  background: var(--correct-bg);
+  border-color: #eab308;
+  color: var(--correct);
+  box-shadow: 0 0 14px rgba(234, 179, 8, 0.35);
+}
+
+.round-points-pill.wrong {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+  color: var(--wrong);
+}
+
+.round-verdict-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 22px 24px;
+  border-radius: var(--radius-sm);
+  border: 2px solid var(--border);
+  background: var(--surface-subtle);
+  animation: fadeSlideUp 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.round-verdict-banner.correct {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+}
+
+.round-verdict-banner.bonus {
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.65), 0 10px 26px rgba(234, 179, 8, 0.25);
+}
+
+.round-verdict-banner.wrong {
+  background: var(--wrong-bg);
+  border-color: var(--wrong-border);
+}
+
+.round-verdict-banner.tv-reveal {
+  background: var(--correct-bg);
+  border-color: var(--correct-border);
+}
+
+.round-verdict-title {
+  margin: 0;
+  font-size: 2.65rem;
+  font-weight: 400;
+  line-height: 1.05;
+  color: var(--text);
+}
+
+.round-verdict-banner.correct .round-verdict-title,
+.round-verdict-banner.tv-reveal .round-verdict-title {
+  color: var(--correct);
+}
+
+.round-verdict-banner.wrong .round-verdict-title {
+  color: var(--wrong);
+}
+
+.round-correct-answer {
+  margin: 0;
+  font-size: 1.45rem;
+  color: var(--text);
+  line-height: 1.25;
+}
+
+.round-verdict-detail {
+  margin: 0;
+  font-size: 1.2rem;
+  color: var(--text-muted);
+  max-width: 640px;
+}
+
+.round-fastest-callout {
+  margin: 4px 0 0;
+  padding: 5px 16px;
+  border-radius: 999px;
+  background: rgba(250, 204, 21, 0.22);
+  border: 2px solid rgba(234, 179, 8, 0.72);
+  color: var(--text);
+  font-size: 1.25rem;
+}
+
+.round-leaderboard-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.round-leaderboard-title {
+  margin: 0;
+  font-size: 1.95rem;
+  font-weight: 400;
+  text-align: center;
+  color: var(--text);
+}
+
+.round-leaderboard-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.round-lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 14px 20px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  border: 2px solid var(--border);
+  font-size: 1.65rem;
+  animation: fadeSlideUp 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.round-lb-row.rank-1 {
+  border-color: rgba(234, 179, 8, 0.78);
+  box-shadow: 0 4px 16px rgba(234, 179, 8, 0.16);
+}
+
+.round-lb-row.is-me {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.round-lb-row.offline {
+  opacity: 0.65;
+}
+
+.round-lb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.round-lb-rank {
+  min-width: 34px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.round-lb-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.round-lb-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.round-lb-delta {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 1.15rem;
+  line-height: 1.2;
+}
+
+.round-lb-delta.gain {
+  background: var(--correct-bg);
+  border: 1px solid var(--correct-border);
+  color: var(--correct);
+}
+
+.round-lb-delta.bonus {
+  background: rgba(250, 204, 21, 0.25);
+  border: 1px solid #eab308;
+  color: var(--text);
+}
+
+.round-lb-score {
+  font-weight: 400;
+  font-size: 1.75rem;
+  color: var(--score-text);
+  white-space: nowrap;
+}
+
+.round-result-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+body.tv-host-mode .round-verdict-title {
+  font-size: 3.15rem;
+}
+
+body.tv-host-mode .round-correct-answer {
+  font-size: 1.7rem;
+}
+
+body.tv-host-mode .round-leaderboard-title {
+  font-size: 2.3rem;
+}
+
+body.tv-host-mode .round-lb-row {
+  padding: 18px 24px;
+  font-size: 2.05rem;
+}
+
+body.tv-host-mode .round-lb-score {
+  font-size: 2.15rem;
+}
+
+body.tv-host-mode .round-lb-delta {
+  font-size: 1.35rem;
+}
+
 .result-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1999,6 +2267,46 @@ body.tv-host-mode .quiz-body {
 
   .result-heading {
     font-size: 2.4rem;
+  }
+
+  .round-result-card {
+    padding: 22px 16px;
+    gap: 16px;
+  }
+
+  .round-verdict-banner {
+    padding: 16px 14px;
+  }
+
+  .round-verdict-title {
+    font-size: 2.2rem;
+  }
+
+  .round-correct-answer {
+    font-size: 1.3rem;
+  }
+
+  .round-verdict-detail,
+  .round-fastest-callout {
+    font-size: 1.15rem;
+  }
+
+  .round-leaderboard-title {
+    font-size: 1.7rem;
+  }
+
+  .round-lb-row {
+    padding: 12px 14px;
+    font-size: 1.45rem;
+  }
+
+  .round-lb-score {
+    font-size: 1.5rem;
+  }
+
+  .round-lb-delta {
+    font-size: 1.05rem;
+    padding: 2px 8px;
   }
 
   .score-percent {

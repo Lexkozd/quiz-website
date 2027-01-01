@@ -144,7 +144,7 @@
       const mpState = mp.getState();
       lobbyRoleBadgeEl.textContent = mpState.isHost
         ? tvActive
-          ? "📺 TV Host"
+          ? "📺 TV Mode"
           : "👑 Host"
         : "⛄ Player";
       lobbyTvJoinHintEl.classList.toggle("hidden", !tvActive);
@@ -638,7 +638,7 @@
         if (mpState.isHost && (answered || tvActive)) {
           keyboardHintEl.textContent =
             totalCount === 0
-              ? "📺 TV Host Mode — waiting for players"
+              ? "📺 TV Mode — waiting for players"
               : allAnswered
                 ? `✅ ${answeredCount}/${totalCount} answered! Press Next when ready`
                 : `👥 ${answeredCount}/${totalCount} answered`;
@@ -769,7 +769,7 @@
       tvAnswerRevealed = false;
 
       questionCounterEl.textContent = `Question ${currentIndex + 1} of ${activeQuestions.length}`;
-      scoreCounterEl.textContent = tvActive ? "📺 TV Host" : `⭐ Score: ${score}`;
+      scoreCounterEl.textContent = tvActive ? "📺 TV Mode" : `⭐ Score: ${score}`;
       updateAnsweredCounterUi(latestPlayers);
       progressFillEl.style.width = `${(currentIndex / activeQuestions.length) * 100}%`;
       questionTextEl.textContent = current.question;
@@ -783,7 +783,7 @@
         const answeredCount = connectedPlayers.filter((p) => p.answered).length;
         keyboardHintEl.textContent =
           connectedPlayers.length === 0
-            ? "📺 TV Host Mode — waiting for players"
+            ? "📺 TV Mode — waiting for players"
             : `👥 ${answeredCount}/${connectedPlayers.length} answered`;
         renderTvLiveLeaderboard(latestPlayers);
       } else {
